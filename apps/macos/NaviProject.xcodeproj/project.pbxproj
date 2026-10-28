@@ -28,8 +28,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A7811C94306184410012E7DE /* ../Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ../Info.plist; sourceTree = "<group>"; };
-		A7811C94306184410012E7DF /* ../Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ../Secrets.xcconfig; sourceTree = "<group>"; };
+		A7811C94306184410012E7DE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A7811C94306184410012E7DF /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 		A7A6BF0E3059304800CCE1BC /* NaviProject.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NaviProject.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7A6BF1B3059304900CCE1BC /* NaviProjectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NaviProjectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7A6BF253059304900CCE1BC /* NaviProjectUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NaviProjectUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -85,8 +85,8 @@
 				A7A6BF103059304800CCE1BC /* NaviProject */,
 				A7A6BF1E3059304900CCE1BC /* NaviProjectTests */,
 				A7A6BF283059304900CCE1BC /* NaviProjectUITests */,
-				A7811C94306184410012E7DE /* ../Info.plist */,
-				A7811C94306184410012E7DF /* ../Secrets.xcconfig */,
+				A7811C94306184410012E7DE /* Info.plist */,
+				A7811C94306184410012E7DF /* Secrets.xcconfig */,
 				A7A6BF0F3059304800CCE1BC /* Products */,
 			);
 			sourceTree = "<group>";
@@ -398,7 +398,7 @@
 		};
 		A7A6BF303059304900CCE1BC /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A7811C94306184410012E7DF /* ../Secrets.xcconfig */;
+			baseConfigurationReference = A7811C94306184410012E7DF /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -409,7 +409,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ../Info.plist;
+				INFOPLIST_FILE = Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -443,7 +443,7 @@
 		};
 		A7A6BF313059304900CCE1BC /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A7811C94306184410012E7DF /* ../Secrets.xcconfig */;
+			baseConfigurationReference = A7811C94306184410012E7DF /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -454,7 +454,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ../Info.plist;
+				INFOPLIST_FILE = Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

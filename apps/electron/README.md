@@ -1,7 +1,7 @@
 # Navi Desktop (Electron)
 
-Electron port of the Swift app in `../NaviProject`, for macOS and Windows. The backend
-is unchanged: the same Supabase project, tables, RPCs, and Edge Functions (`../supabase/`).
+Electron port of the Swift app in `../macos`, for macOS and Windows. The backend
+is unchanged: the same Supabase project, tables, RPCs, and Edge Functions (`../../supabase/`).
 
 ## Setup
 
