@@ -6,7 +6,9 @@ import { MailTabModel, mailFilterTitle, sameMailFilter, type MailFilter } from '
 import type { MainDialog } from '../MainWindow'
 import {
   HStack,
+  NaviIcon,
   NaviImage,
+  NaviLoadingStatus,
   NaviPanelHeader,
   NaviPillButton,
   NaviSegmentTabs,
@@ -16,6 +18,9 @@ import {
 } from '@/components/core'
 import { ErrorText, NaviCheckbox } from '@/components/shared'
 import { NaviAssistantPrompt } from '@/components/AssistantPrompt'
+import { WidgetColumns, WidgetLayoutButton, useWidgetLayout } from '@/components/WidgetLayout'
+
+const MAIL_WIDGETS = [{ id: 'list', label: '메일 목록' }, { id: 'detail', label: '메일 내용' }] as const
 
 const DRAFTS: MailFilter = { kind: 'drafts' }
 
@@ -36,6 +41,7 @@ export function MailTabView({ model, onDialog }: {
   onDialog: (dialog: MainDialog) => void
 }) {
   useModel(model)
+  const widgets = useWidgetLayout('mail', MAIL_WIDGETS)
 
   useEffect(() => {
     void model.load()
@@ -48,11 +54,14 @@ export function MailTabView({ model, onDialog }: {
     switch (panel.kind) {
       case 'empty':
         return (
-          <div style={{ flex: 1, background: T.cardWhite, borderRadius: 10, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <NaviImage name="MailEmptyState" width={250} height={248.7} style={{ position: 'absolute', opacity: 0.5, filter: 'blur(16px)' }} />
-            <span style={{ ...F.paperlogy(18), color: T.ink, position: 'relative' }}>
-              {isDrafts ? '좌측에서 임시 보관한 메일을 선택해주세요.' : '좌측에서 메일을 선택해주세요.'}
-            </span>
+          <div style={{ flex: 1, background: T.cardWhite, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 30 }}>
+            {model.isLoading ? <NaviLoadingStatus message="메일을 불러오는 중이에요…" /> : <VStack spacing={12} align="center" style={{ maxWidth: 280, textAlign: 'center' }}>
+              <span style={{ width: 58, height: 58, borderRadius: 18, background: T.lavender, color: T.purple, display: 'grid', placeItems: 'center' }}><NaviIcon name="SidebarMail" size={26} /></span>
+              <span style={{ ...F.heading(17), color: T.ink }}>{isDrafts ? '임시 보관한 메일' : '메일 내용'}</span>
+              <span style={{ ...F.body(12, 'light'), color: T.grayText, lineHeight: 1.5 }}>
+                {isDrafts ? '왼쪽에서 임시 보관한 메일을 선택해 주세요.' : '왼쪽에서 메일을 선택하면 여기에서 내용을 볼 수 있어요.'}
+              </span>
+            </VStack>}
           </div>
         )
       case 'detail': {
@@ -60,7 +69,7 @@ export function MailTabView({ model, onDialog }: {
         if (!message) return null
         return (
           <VStack spacing={10} style={{ flex: 1, minHeight: 0 }}>
-            <MailDetailPanel model={model} message={message} />
+            <MailDetailPanel key={message.id} model={model} message={message} />
             <NaviAssistantPrompt prompt="이 메일에서 할 일을 만들어 줘" context={{ type: 'mail_message', id: message.id }} />
           </VStack>
         )
@@ -103,7 +112,7 @@ export function MailTabView({ model, onDialog }: {
   })()
 
   return (
-    <VStack spacing={10} style={{ height: '100%' }}>
+    <VStack spacing={8} style={{ height: '100%' }}>
       <NaviTabHeader title="메일" searchPrompt="메일 검색" searchText={model.searchText} onSearchChange={(t) => model.set('searchText', t)} />
       <HStack spacing={10}>
         <NaviSegmentTabs
@@ -114,12 +123,13 @@ export function MailTabView({ model, onDialog }: {
           isEqual={sameMailFilter}
         />
         <Spacer />
+        <WidgetLayoutButton control={widgets} />
         <NaviSegmentTabs items={[DRAFTS]} selection={model.filter} onSelect={(f) => model.set('filter', f)} title={mailFilterTitle} isEqual={sameMailFilter} />
         <NaviPillButton title="새 메일" icon="IconPlus" style="primary" size="large" onClick={() => model.compose()} />
       </HStack>
 
-      <HStack spacing={10} align="stretch" style={{ flex: 1, minHeight: 0, paddingBottom: 10 }}>
-        <VStack spacing={5} className="scroll" style={{ width: 360, flexShrink: 0, padding: '15px 10px', background: T.cardWhite, borderRadius: 10 }}>
+      <WidgetColumns id="mail" initialLeft={30} visible={panel.kind === 'empty' || widgets.visible.includes('detail') ? widgets.visible : [...widgets.visible, 'detail']} style={{ paddingBottom: 6 }} panels={{ list:
+        <VStack spacing={5} className="scroll" style={{ flex: 1, minWidth: 0, padding: '15px 10px', background: T.cardWhite, borderRadius: 10 }}>
           {isDrafts ? (
             <>
               {model.drafts.length === 0 && <EmptyList text="임시 보관한 메일이 없어요." />}
@@ -137,16 +147,17 @@ export function MailTabView({ model, onDialog }: {
             </>
           ) : (
             <>
-              {model.visibleMessages.length === 0 && <EmptyList text={model.isLoading ? '메일을 불러오는 중이에요…' : '메일이 없어요.'} />}
-              {model.visibleMessages.map((message) => (
+              {model.visibleConversations.length === 0 && (model.isLoading ? <NaviLoadingStatus message="메일을 불러오는 중이에요…" compact /> : <EmptyList text="메일이 없어요." />)}
+              {model.visibleConversations.map(({ latest: message, count }) => (
                 <MailListRow
                   key={message.id}
                   sender={message.sender.name || message.sender.email}
+                  count={count}
                   subject={message.subject}
                   snippet={mailSnippet(message)}
                   time={MailTabModel.listTime(message.receivedAt)}
                   isStarred={message.isStarred}
-                  isSelected={model.selectedMessageID === message.id}
+                  isSelected={model.threadMessages(message).some((item) => item.id === model.selectedMessageID)}
                   onStar={() => model.toggleStar(message.id)}
                   onClick={() => model.open(message.id)}
                 />
@@ -154,7 +165,7 @@ export function MailTabView({ model, onDialog }: {
             </>
           )}
         </VStack>
-        <VStack spacing={6} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      , detail: <VStack spacing={6} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {rightPanel}
           {/* Load / send / star failures from the `mail` Edge Function. */}
           {model.errorMessage && (
@@ -162,8 +173,7 @@ export function MailTabView({ model, onDialog }: {
               <ErrorText>{model.errorMessage}</ErrorText>
             </span>
           )}
-        </VStack>
-      </HStack>
+        </VStack> }} />
     </VStack>
   )
 }
@@ -174,11 +184,12 @@ function EmptyList({ text }: { text: string }) {
 
 /// Figma "Email Item / Detail": sender, star + time, bold subject (purple when selected),
 /// and a one-line snippet.
-function MailListRow({ sender, subject, snippet, time, isStarred, isSelected, onStar, onClick }: {
+function MailListRow({ sender, subject, snippet, time, count, isStarred, isSelected, onStar, onClick }: {
   sender: string
   subject: string
   snippet: string
   time: string
+  count?: number
   /** undefined hides the star (drafts). */
   isStarred?: boolean
   isSelected: boolean
@@ -204,6 +215,7 @@ function MailListRow({ sender, subject, snippet, time, isStarred, isSelected, on
         <span className="truncate" style={{ ...F.body(10), color: T.ink }}>
           {sender}
         </span>
+        {count && count > 1 && <span aria-label={`대화 ${count}개`} style={{ ...F.body(10, 'bold'), color: T.purple, flexShrink: 0 }}>{count}</span>}
         <Spacer />
         <HStack spacing={5}>
           {isStarred !== undefined && (
@@ -244,6 +256,10 @@ function ItemBox({ children, spacing = 10 }: { children: ReactNode; spacing?: nu
 
 function MailDetailPanel({ model, message }: { model: MailTabModel; message: MailMessage }) {
   const [isAddingTodo, setAddingTodo] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+  const older = model.threadMessages(message).filter((item) => item.id !== message.id)
+  const hiddenCount = !showAll && older.length > 3 ? older.length - 1 : 0
+  const previews = hiddenCount ? older.slice(0, 1) : older
   const isAdded = model.addedTodoMessageIDs.has(message.id)
   const draft = message.replyDraft
   return (
@@ -253,8 +269,15 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
           {message.subject}
         </span>
         <Divider />
+        {model.isLoadingThread(message) && <NaviLoadingStatus message="대화 내용을 불러오는 중…" compact />}
+        {older.length > 0 && <div className="scroll" style={{ maxHeight: showAll ? 260 : undefined, flexShrink: 0 }}>
+          {previews.map((item) => <MailThreadPreview key={item.id} message={item} onClick={() => model.open(item.id)} />)}
+          {hiddenCount > 0 && <button type="button" aria-label={`이전 메일 ${hiddenCount}개 펼치기`} onClick={() => setShowAll(true)} style={{ ...F.body(11, 'bold'), color: T.grayText, background: T.cardWhite, border: `1px solid ${T.border}`, width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', margin: '8px 0 8px 6px' }}>{hiddenCount}</button>}
+          {showAll && older.length > 3 && <button type="button" onClick={() => setShowAll(false)} style={{ ...F.body(10), color: T.purple, padding: '6px 0' }}>이전 메일 접기</button>}
+        </div>}
         <HStack>
           <HStack spacing={10} style={{ minWidth: 0 }}>
+            <span aria-hidden style={{ ...F.body(11, 'bold'), color: T.purple, background: T.lavender, borderRadius: '50%', width: 27, height: 27, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{(message.sender.name || message.sender.email).charAt(0).toUpperCase()}</span>
             <span style={{ ...F.body(12, 'bold'), color: T.ink }}>{message.sender.name}</span>
             <span className="truncate selectable" style={{ ...F.body(10), color: T.grayText }}>
               &lt;{message.sender.email}&gt;
@@ -268,7 +291,7 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
         {message.bodyHtml ? <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:">${message.bodyHtml}`} style={{ width: '100%', height: '100%', minHeight: 360, border: 0, background: T.cardWhite }} /> : <MailBody text={message.body} />}
       </div>
       {model.loadingSummaryIDs.has(message.id) && message.summary.length === 0 && (
-        <span style={{ ...F.body(11), color: T.grayText }}>AI 요약을 불러오는 중이에요…</span>
+        <NaviLoadingStatus message="AI 요약을 불러오는 중…" compact />
       )}
       <VStack spacing={10}>
         {message.summary.length > 0 && (
@@ -337,6 +360,18 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
   )
 }
 
+function MailThreadPreview({ message, onClick }: { message: MailMessage; onClick: () => void }) {
+  const sender = message.sender.name || message.sender.email
+  return <button type="button" onClick={onClick} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, padding: '11px 5px', borderBottom: `1px solid ${T.borderLight}`, textAlign: 'left' }}>
+    <span aria-hidden style={{ ...F.body(12, 'bold'), color: T.purple, background: T.lavender, borderRadius: '50%', width: 32, height: 32, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{sender.charAt(0).toUpperCase()}</span>
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+      <span className="truncate" style={{ ...F.body(11, 'bold'), color: T.ink }}>{sender}</span>
+      <span className="truncate" style={{ ...F.body(10), color: T.grayText }}>{mailSnippet(message)}</span>
+    </span>
+    <span style={{ ...F.body(9), color: T.graySecondary, flexShrink: 0 }}>{MailTabModel.listTime(message.receivedAt)}</span>
+  </button>
+}
+
 function MailBody({ text }: { text: string }) {
   const lines = text.split(/\r?\n/)
   return <VStack spacing={5}>
@@ -366,10 +401,20 @@ function ComposePanel({ initial, senderAddress, isSending, onClose, onSave, onSe
   senderAddress: string
   isSending: boolean
   onClose: () => void
-  onSave: (draft: MailDraft) => void
-  onSend: (draft: MailDraft) => void
+  onSave: (draft: MailDraft) => Promise<void> | void
+  onSend: (draft: MailDraft) => Promise<void> | void
 }) {
   const [draft, setDraft] = useState(initial)
+  const [pendingAction, setPendingAction] = useState<'save' | 'send' | null>(null)
+  const runAction = async (action: 'save' | 'send') => {
+    if (pendingAction) return
+    setPendingAction(action)
+    try {
+      await (action === 'save' ? onSave(draft) : onSend(draft))
+    } finally {
+      setPendingAction(null)
+    }
+  }
   const canSend = draft.to.includes('@') && draft.body.trim() !== ''
   const field = (title: string, value: string, onChange: (value: string) => void) => (
     <VStack spacing={4} style={{ padding: 10, border: `1px solid ${T.border}`, borderRadius: 10 }}>
@@ -397,8 +442,8 @@ function ComposePanel({ initial, senderAddress, isSending, onClose, onSave, onSe
       </VStack>
       <HStack spacing={10}>
         <Spacer />
-        <NaviPillButton title="임시 저장" size="large" disabled={isSending} onClick={() => onSave(draft)} />
-        <NaviPillButton title="보내기" style="primary" size="large" disabled={!canSend || isSending} onClick={() => onSend(draft)} />
+        <NaviPillButton title="임시 저장" size="large" disabled={isSending || pendingAction === 'send'} isLoading={pendingAction === 'save'} loadingMessage="초안을 저장하는 중…" onClick={() => void runAction('save')} />
+        <NaviPillButton title="보내기" style="primary" size="large" disabled={!canSend || isSending || pendingAction === 'save'} isLoading={pendingAction === 'send'} loadingMessage="메일을 보내는 중…" onClick={() => void runAction('send')} />
       </HStack>
     </Pane>
   )
@@ -491,7 +536,7 @@ function ReplyPanel({ model, message, isEditing, onSend }: {
                 model.set('panel', { kind: 'replyEdit', id: message.id })
               }}
             />
-            <NaviPillButton title="이대로 답장 전송하기" style="primary" size="large" disabled={model.isSending} onClick={onSend} />
+            <NaviPillButton title="이대로 답장 전송하기" style="primary" size="large" isLoading={model.isSending} loadingMessage="답장을 보내는 중…" onClick={onSend} />
           </>
         )}
       </HStack>
