@@ -546,7 +546,7 @@ export function eventSaveError(error: unknown): string {
   return '일정을 저장하지 못했어요. 다시 시도해 주세요.'
 }
 
-export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일정', onCancel, onSave }: {
+export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일정', onCancel, onSave, onDelete }: {
   categories: NaviCategory[]
   initialDraft: NewEventDraft
   /** "새 일정", or the event's title when editing. */
@@ -554,9 +554,25 @@ export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일�
   onCancel: () => void
   /** Writes Google Calendar through the `calendar` Edge Function; throws to keep the form. */
   onSave: (draft: NewEventDraft) => Promise<void>
+  /** Editing only: deletes the event in Google Calendar too; throws to keep the form. */
+  onDelete?: () => Promise<void>
 }) {
   const [draft, setDraft] = useState(initialDraft)
   const { isSaving, saveError, save } = useSave(onSave, eventSaveError)
+  const [isConfirmingDelete, setConfirmingDelete] = useState(false)
+  const [isDeleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const remove = async () => {
+    if (!onDelete) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await onDelete()
+    } catch {
+      setDeleteError('일정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.')
+      setDeleting(false)
+    }
+  }
   const isValid = isEventDraftValid(draft)
   // Keep the event's length when the start moves, like Calendar does.
   const setStart = (startAt: Date) =>
@@ -588,10 +604,34 @@ export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일�
       </VStack>
       <Spacer />
       {saveError && <ErrorText>{saveError}</ErrorText>}
-      <HStack spacing={8}>
-        <NaviDialogButton title="취소" role="cancel" onClick={onCancel} />
-        <NaviDialogButton title="일정 저장" isEnabled={isValid && !isSaving} isLoading={isSaving} loadingMessage="일정을 저장하는 중…" onClick={() => isValid && save(draft)} />
-      </HStack>
+      {deleteError && <ErrorText>{deleteError}</ErrorText>}
+      {onDelete && isConfirmingDelete ? (
+        <VStack spacing={8}>
+          <span style={{ ...F.body(12), color: T.ink }}>Google 캘린더에서도 삭제돼요. 이 일정을 삭제할까요?</span>
+          <HStack spacing={8}>
+            <NaviDialogButton title="취소" role="cancel" isEnabled={!isDeleting} onClick={() => setConfirmingDelete(false)} />
+            <NaviDialogButton title="삭제" role="destructive" isEnabled={!isDeleting} isLoading={isDeleting} loadingMessage="일정을 삭제하는 중…" onClick={() => void remove()} />
+          </HStack>
+        </VStack>
+      ) : (
+        <>
+          {onDelete && (
+            <button
+              type="button"
+              className="navi-link-button"
+              style={{ ...F.body(12, 'semibold'), color: T.red, alignSelf: 'flex-start' }}
+              disabled={isSaving}
+              onClick={() => setConfirmingDelete(true)}
+            >
+              일정 삭제
+            </button>
+          )}
+          <HStack spacing={8}>
+            <NaviDialogButton title="취소" role="cancel" onClick={onCancel} />
+            <NaviDialogButton title="일정 저장" isEnabled={isValid && !isSaving} isLoading={isSaving} loadingMessage="일정을 저장하는 중…" onClick={() => isValid && save(draft)} />
+          </HStack>
+        </>
+      )}
     </NaviPanel>
   )
 }

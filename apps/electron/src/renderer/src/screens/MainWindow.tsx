@@ -29,6 +29,12 @@ import {
 } from './Dialogs'
 
 /// Window-wide modal dialogs, shown over a dimmed scrim.
+
+/// Top padding: on macOS the content runs under the (hidden) title bar, so it clears the
+/// traffic lights and the drag strip.
+/// Read at render time: `main.tsx` sets the class after this module is imported.
+const topInset = () => (document.body.classList.contains('mac-titlebar') ? 30 : 8)
+
 export type MainDialog =
   | { kind: 'signOut' }
   | { kind: 'passwordChange' }
@@ -226,7 +232,7 @@ export function MainWindow({ store, onSignOut, onResetOnboarding }: {
 
   return (
     <PromptContext.Provider value={models.prompt}>
-      <div style={{ display: 'flex', gap: 8, padding: '8px 10px', height: '100%', background: T.canvas, position: 'relative' }}>
+      <div style={{ display: 'flex', gap: 8, padding: `${topInset()}px 10px 8px`, height: '100%', background: T.canvas, position: 'relative' }}>
         <Sidebar selection={selection} onSelect={setSelection} isCollapsed={isSidebarCollapsed} onToggle={() => setSidebarCollapsed((v) => !v)} />
         <main style={{ flex: 1, minWidth: 0, padding: '0 6px', display: 'flex', flexDirection: 'column' }}>{content}</main>
 

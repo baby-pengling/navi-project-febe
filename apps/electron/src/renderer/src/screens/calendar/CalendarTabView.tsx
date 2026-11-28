@@ -87,6 +87,7 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
             panelTitle={event.title}
             onCancel={overview}
             onSave={(draft) => model.updateEvent(event.id, draft)}
+            onDelete={() => model.deleteEvent(event.id)}
           />
         )
       }
@@ -139,6 +140,7 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
       {/* Toolbar: "2026년 9월", 주/월, ‹ 오늘 ›, 이번 주 미리 준비, 새 일정 */}
       <HStack spacing={15}>
         <span style={{ ...F.title(22), color: T.dark }}>{model.monthTitle}</span>
+        {model.isLoadingEvents && <span style={{ ...F.body(12), color: T.grayText }}>일정을 불러오는 중…</span>}
         <Spacer />
         <WidgetLayoutButton control={widgets} />
         <NaviSegmentTabs items={MODES} selection={model.mode} onSelect={(m) => model.set('mode', m)} title={(m) => (m === 'week' ? '주' : '월')} />

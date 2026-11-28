@@ -162,7 +162,9 @@ function createMainWindow(): void {
     minWidth: 720,
     minHeight: 500,
     title: 'Navi',
-    backgroundColor: '#ffffff',
+    backgroundColor: '#F7F6F2',
+    // macOS: no title bar strip; the traffic lights sit over the content (see main.tsx).
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 14, y: 10 } } : {}),
     show: false,
     webPreferences: webPreferences()
   })
@@ -236,19 +238,74 @@ function fitWidget(width: number, height: number): void {
     right = bounds.x + bounds.width
     bottom = bounds.y + bounds.height
   } else {
-    const area = screen.getPrimaryDisplay().workArea
-    right = area.x + area.width - 24
-    bottom = area.y + area.height - 16
+    // Where the user last dropped it, if that spot is still on a screen; else bottom right.
+    const saved = savedWidgetAnchor()
+    if (saved) {
+      right = saved.right
+      bottom = saved.bottom
+    } else {
+      const area = screen.getPrimaryDisplay().workArea
+      right = area.x + area.width - 24
+      bottom = area.y + area.height - 16
+    }
     widgetPlaced = true
   }
-  widgetWindow.setBounds({
-    x: Math.round(right - width),
-    y: Math.round(bottom - height),
-    width: Math.ceil(width),
-    height: Math.ceil(height)
-  })
+  // Keep the whole widget on the screen it's on (it may have been dragged near an edge
+  // before the briefing opened above it).
+  const area = screen.getDisplayMatching(bounds).workArea
+  const x = Math.min(Math.max(Math.round(right - width), area.x), area.x + area.width - Math.ceil(width))
+  const y = Math.min(Math.max(Math.round(bottom - height), area.y), area.y + area.height - Math.ceil(height))
+  widgetWindow.setBounds({ x, y, width: Math.ceil(width), height: Math.ceil(height) })
 }
 let widgetPlaced = false
+
+/// Window position when a mascot drag started.
+let dragOrigin: { x: number; y: number } | null = null
+
+ipcMain.on('widget:drag-start', () => {
+  if (!widgetWindow) return
+  const [x, y] = widgetWindow.getPosition()
+  dragOrigin = { x, y }
+})
+
+ipcMain.on('widget:drag-move', (_e, delta: { dx: number; dy: number }) => {
+  if (!widgetWindow || !dragOrigin) return
+  widgetWindow.setPosition(Math.round(dragOrigin.x + delta.dx), Math.round(dragOrigin.y + delta.dy))
+})
+
+ipcMain.on('widget:drag-end', () => {
+  dragOrigin = null
+  if (!widgetWindow) return
+  // Pull it back fully onto the screen if it was dropped partly off.
+  const bounds = widgetWindow.getBounds()
+  fitWidget(bounds.width, bounds.height)
+  const placed = widgetWindow.getBounds()
+  saveWidgetAnchor({ right: placed.x + placed.width, bottom: placed.y + placed.height })
+})
+
+/// The widget's bottom-right corner (where the mascot sits), kept across launches.
+const widgetAnchorPath = (): string => join(app.getPath('userData'), 'widget-position.json')
+
+function savedWidgetAnchor(): { right: number; bottom: number } | null {
+  try {
+    const anchor = JSON.parse(readFileSync(widgetAnchorPath(), 'utf8'))
+    if (typeof anchor?.right !== 'number' || typeof anchor?.bottom !== 'number') return null
+    // Ignore it if that screen is gone (an external display unplugged, say).
+    const onScreen = screen.getAllDisplays().some(({ workArea: a }) =>
+      anchor.right > a.x && anchor.right <= a.x + a.width && anchor.bottom > a.y && anchor.bottom <= a.y + a.height)
+    return onScreen ? anchor : null
+  } catch {
+    return null
+  }
+}
+
+function saveWidgetAnchor(anchor: { right: number; bottom: number }): void {
+  try {
+    writeFileSync(widgetAnchorPath(), JSON.stringify(anchor))
+  } catch (error) {
+    console.warn('widget position not saved:', error)
+  }
+}
 
 ipcMain.on('widget:compress', () => {
   widgetWindow ??= createWidgetWindow()

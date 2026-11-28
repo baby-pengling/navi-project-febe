@@ -38,8 +38,14 @@ export class CalendarTabModel extends Observable {
   suggestions: PrepSuggestion[] = []
   errorMessage: string | null = null
 
-  /** Month (start time) whose events are loaded; reloaded when navigation leaves it. */
-  private loadedMonth: number | null = null
+  /** True while the selected month has nothing to show yet (no cached or live answer). */
+  isLoadingEvents = false
+
+  /** Months (start time) synced with Google in this session. */
+  private syncedMonths = new Set<number>()
+  /** Months that have something on screen (cache or Google). */
+  private shownMonths = new Set<number>()
+  private inFlight = new Map<number, Promise<void>>()
 
   constructor(
     private store: TodoStore | null,
@@ -67,20 +73,69 @@ export class CalendarTabModel extends Observable {
     await this.todoModel.load()
   }
 
-  /// Loads the selected month's grid (plus the surrounding weeks) from `calendar/events`.
+  /// Loads the selected month's grid (plus the surrounding weeks), then warms the months on
+  /// either side so stepping through months doesn't wait on Google.
+  ///
+  /// Each month is drawn first from Navi's cache (fast) and then replaced by Google's answer.
+  /// Months already synced this session are shown as they are; `force` syncs again.
   async loadEvents(force = false): Promise<void> {
-    const service = this.services?.calendar
-    if (!service) return
+    if (!this.services) return
     const month = startOfMonth(this.selectedDay)
-    if (!force && this.loadedMonth === month.getTime()) return
-    this.loadedMonth = month.getTime()
-    try {
-      this.events = await service.events(addDays(month, -7), addDays(addMonths(month, 1), 7))
-    } catch {
-      this.loadedMonth = null
-      this.errorMessage = '일정을 불러오지 못했어요.'
-    }
-    this.changed()
+    if (force) this.syncedMonths.clear()
+    await this.syncMonth(month, true)
+    for (const direction of [1, -1]) void this.syncMonth(addMonths(month, direction), false)
+  }
+
+  private syncMonth(month: Date, visible: boolean): Promise<void> {
+    const service = this.services?.calendar
+    const key = month.getTime()
+    if (!service || this.syncedMonths.has(key)) return Promise.resolve()
+    const running = this.inFlight.get(key)
+    if (running) return running
+
+    const start = addDays(month, -7)
+    const end = addDays(addMonths(month, 1), 7)
+    const task = (async () => {
+      if (visible && !this.shownMonths.has(key)) {
+        this.isLoadingEvents = true
+        this.changed()
+      }
+      if (!this.shownMonths.has(key)) {
+        try {
+          this.mergeCached(await service.events(start, end, { cached: true }))
+          this.shownMonths.add(key)
+          this.isLoadingEvents = false
+          this.changed()
+        } catch {
+          // The cache is only a head start; Google's answer below is what counts.
+        }
+      }
+      try {
+        this.replaceRange(start, end, await service.events(start, end))
+        this.syncedMonths.add(key)
+        this.shownMonths.add(key)
+      } catch {
+        if (visible) this.errorMessage = '일정을 불러오지 못했어요.'
+      } finally {
+        if (visible) this.isLoadingEvents = false
+        this.changed()
+      }
+    })().finally(() => this.inFlight.delete(key))
+    this.inFlight.set(key, task)
+    return task
+  }
+
+  /// Adds cached events not on screen yet; never overrides what Google already answered.
+  private mergeCached(events: DashboardEvent[]): void {
+    const known = new Set(this.events.map((e) => e.id))
+    this.events = [...this.events, ...events.filter((e) => !known.has(e.id))]
+  }
+
+  /// Google's answer for [start, end) replaces everything overlapping that range.
+  private replaceRange(start: Date, end: Date, events: DashboardEvent[]): void {
+    const fresh = new Set(events.map((e) => e.id))
+    const outside = this.events.filter((e) => !fresh.has(e.id) && !(e.startAt < end && e.endAt > start))
+    this.events = [...outside, ...events]
   }
 
   private reloadEventsIfNeeded(): void {
@@ -208,6 +263,24 @@ export class CalendarTabModel extends Observable {
     this.events = this.events.map((e) => (e.id === id ? updated : e))
     this.panel = { kind: 'overview' }
     this.changed()
+  }
+
+  /// `DELETE calendar/events/:id`: deletes it in Google Calendar too. The event leaves the
+  /// screen at once and comes back if the server refuses.
+  async deleteEvent(id: string): Promise<void> {
+    const old = this.event(id)
+    if (!old) return
+    this.events = this.events.filter((e) => e.id !== id)
+    this.panel = { kind: 'overview' }
+    this.changed()
+    try {
+      await this.services?.calendar.remove(id)
+    } catch (error) {
+      this.events = [...this.events, old]
+      this.errorMessage = edgeMessage(error) ?? '일정을 삭제하지 못했어요.'
+      this.changed()
+      throw error
+    }
   }
 
   // MARK: - Categories

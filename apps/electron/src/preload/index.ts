@@ -32,6 +32,10 @@ const api = {
     expand: (tab: string | null) => ipcRenderer.send('widget:expand', tab),
     resize: (width: number, height: number) => ipcRenderer.send('widget:resize', { width, height }),
     focus: () => ipcRenderer.send('widget:focus'),
+    /** Mascot drag: start, then the pointer's offset (screen points) from where it started. */
+    dragStart: () => ipcRenderer.send('widget:drag-start'),
+    dragMove: (dx: number, dy: number) => ipcRenderer.send('widget:drag-move', { dx, dy }),
+    dragEnd: () => ipcRenderer.send('widget:drag-end'),
     onReset: (listener: () => void) => listen('widget:reset', listener),
     onSelectTab: (listener: (tab: string) => void) => listen('main:select-tab', listener)
   }

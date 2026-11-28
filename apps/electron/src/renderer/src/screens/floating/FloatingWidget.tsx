@@ -41,6 +41,12 @@ type OpenMain = (tab: string | null) => void
 /// home screen's width so it doesn't jump while navigating.
 const PANEL_WIDTH = 360
 
+/// Mascot width: about one macOS desktop icon (64pt by default), so the collapsed widget sits
+/// on the desktop like a folder would.
+const MASCOT_WIDTH = 72
+/// The mascot sticks out past the panel's right edge by half its width and overlaps its bottom.
+const MASCOT_OVERHANG = Math.round(MASCOT_WIDTH * 0.55)
+
 const noDrag = { WebkitAppRegion: 'no-drag' } as CSSProperties
 const drag = { WebkitAppRegion: 'drag' } as CSSProperties
 
@@ -74,6 +80,9 @@ export function FloatingWidget() {
     return () => { reset(); auth?.subscription.unsubscribe() }
   }, [model])
 
+  // The mascot toggles the briefing on a click and moves the widget when dragged.
+  const mascotDrag = useMascotDrag(() => model.setPanelOpen(!model.isPanelOpen))
+
   // Keep the window fitted to the content.
   useLayoutEffect(() => {
     const element = rootRef.current
@@ -106,8 +115,8 @@ export function FloatingWidget() {
           className="fade-in"
           style={{
             width: PANEL_WIDTH,
-            marginRight: 69,
-            marginBottom: -18,
+            marginRight: MASCOT_OVERHANG,
+            marginBottom: -Math.round(MASCOT_WIDTH * 0.14),
             padding: '20px 15px',
             background: T.widgetBackground,
             borderRadius: 15,
@@ -122,13 +131,65 @@ export function FloatingWidget() {
         type="button"
         title={model.isPanelOpen ? '브리핑 접기' : '브리핑 열기'}
         aria-label={model.isPanelOpen ? '브리핑 접기' : '브리핑 열기'}
-        onClick={() => model.setPanelOpen(!model.isPanelOpen)}
-        style={{ width: 129, height: 86, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', zIndex: 1 }}
+        {...mascotDrag}
+        style={{
+          cursor: 'grab',
+          touchAction: 'none',
+          width: MASCOT_WIDTH + 4,
+          height: Math.round(MASCOT_WIDTH * 0.68),
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+          zIndex: 1
+        }}
       >
-        <NaviMascot width={126} />
+        <NaviMascot width={MASCOT_WIDTH} />
       </button>
     </div>
   )
+}
+
+/// Pointer handlers for the mascot: a press that moves less than a few points is a click
+/// (`onClick`); anything more drags the whole widget window. Moves are sent as screen offsets
+/// from the press so the main process can place the window without drift.
+function useMascotDrag(onClick: () => void) {
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { x: e.screenX, y: e.screenY, moved: false }
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+      const state = drag.current
+      if (!state) return
+      const dx = e.screenX - state.x
+      const dy = e.screenY - state.y
+      if (!state.moved) {
+        if (Math.hypot(dx, dy) < 4) return
+        state.moved = true
+        window.navi.widget.dragStart()
+      }
+      window.navi.widget.dragMove(dx, dy)
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      const state = drag.current
+      drag.current = null
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+      if (!state) return
+      if (state.moved) window.navi.widget.dragEnd()
+      else onClick()
+    },
+    onPointerCancel: () => {
+      if (drag.current?.moved) window.navi.widget.dragEnd()
+      drag.current = null
+    },
+    // Keyboard activation (Enter / Space) still toggles; pointer clicks are handled above.
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (e.detail === 0) onClick()
+    }
+  }
 }
 
 /// Routes `model.screen` to the widget screens.
@@ -251,9 +312,9 @@ function HeaderButtons({ openMain }: { openMain: OpenMain }) {
         title="큰 화면으로 보기"
         aria-label="큰 화면으로 보기"
         onClick={() => openMain(null)}
-        style={{ color: T.cardWhite, background: T.purple, borderRadius: 5, padding: 5, width: 32, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        style={{ color: T.cardWhite, background: T.purple, borderRadius: 5, padding: 4, width: 24, height: 23, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       >
-        <NaviIcon name="IconExpand" size={18} />
+        <NaviIcon name="IconExpand" size={14} />
       </button>
     </HStack>
   )
@@ -303,17 +364,17 @@ function HomeScreen({ model, openMain }: { model: FloatingWidgetModel; openMain:
   const greeting = model.userName ? `${salutation}, ${model.userName}님.` : `${salutation}.`
   const sections = {
     mail: <WidgetSummarySection title="최근 메일" count={model.mails.length} icon="SidebarMail" onViewAll={() => model.setScreen({ kind: 'mails' })}>
-      {model.mails.length === 0 ? <WidgetEmpty text="새 메일이 없어요" /> : model.mails.slice(0, 2).map((mail) => (
+      {model.mails.length === 0 ? <WidgetEmpty text={model.loadingMails ? '불러오는 중…' : '새 메일이 없어요'} /> : model.mails.slice(0, 2).map((mail) => (
         <WidgetSummaryRow key={mail.id} title={mail.briefTitle} detail={mail.message.sender.name} onClick={() => model.setScreen({ kind: 'mailDetail', id: mail.id })} />
       ))}
     </WidgetSummarySection>,
     events: <WidgetSummarySection title="오늘 일정" count={model.events.length} icon="SidebarCalendar" onViewAll={() => model.setScreen({ kind: 'events' })}>
-      {model.events.length === 0 ? <WidgetEmpty text="예정된 일정이 없어요" /> : model.sortedEvents.slice(0, 2).map((event) => (
+      {model.events.length === 0 ? <WidgetEmpty text={model.loadingEvents ? '불러오는 중…' : '예정된 일정이 없어요'} /> : model.sortedEvents.slice(0, 2).map((event) => (
         <WidgetSummaryRow key={event.id} title={event.title} detail={clockTime(event.startAt)} onClick={() => model.setScreen({ kind: 'eventDetail', id: event.id })} />
       ))}
     </WidgetSummarySection>,
     todo: <WidgetSummarySection title="할 일" count={model.openTodos.length} icon="SidebarTodo" onViewAll={() => model.setScreen({ kind: 'todos' })}>
-      {model.openTodos.length === 0 ? <WidgetEmpty text="오늘 할 일이 없어요" /> : model.openTodos.slice(0, 2).map((todo) => (
+      {model.openTodos.length === 0 ? <WidgetEmpty text={model.loadingTodos ? '불러오는 중…' : '오늘 할 일이 없어요'} /> : model.openTodos.slice(0, 2).map((todo) => (
         <WidgetSummaryRow key={todo.id} title={todo.title} detail={todo.dueAt ? FloatingWidgetModel.time(todo.dueAt) : undefined} onClick={() => model.setScreen({ kind: 'todoDetail', id: todo.id })} />
       ))}
     </WidgetSummarySection>
@@ -327,7 +388,7 @@ function HomeScreen({ model, openMain }: { model: FloatingWidgetModel; openMain:
     >
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}><WidgetLayoutButton control={widgets} inline /></div>
       {model.loadError && <span style={{ ...F.body(11), color: T.red }}>{model.loadError}</span>}
-      {model.isLoading ? <Card><NaviLoadingStatus message="오늘의 정보를 불러오는 중…" compact /></Card> : <Card spacing={0} padding="4px 12px">
+      {model.loadingMails && model.loadingEvents && model.loadingTodos ? <Card><NaviLoadingStatus message="오늘의 정보를 불러오는 중…" compact /></Card> : <Card spacing={0} padding="4px 12px">
         {widgets.visible.map((id) => <div key={id}>{sections[id]}</div>)}
       </Card>}
     </Chrome>

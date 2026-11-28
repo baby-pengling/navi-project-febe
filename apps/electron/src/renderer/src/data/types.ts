@@ -120,12 +120,38 @@ export interface MailMessage {
   bodyHtml?: string
   receivedAt: Date
   isStarred: boolean
-  /** Briefing category ("답장 대기", "요청·승인", …) used by the filter tabs. */
+  /** First Gmail user label name, if any. */
   category?: string
+  /** AI type (fixed set); undefined until the message is classified. */
+  mailType?: MailType
+  /** AI topic ("카이리 지원") the message belongs to. */
+  topicId?: string
   /** AI summary bullets: bold lead + detail ("디자인 리뷰", "목요일 16:00"). */
   summary: SummaryLine[]
   suggestedTodo?: string
   replyDraft?: string
+}
+
+/// AI mail types, in the order the app lists them.
+export const MAIL_TYPES = ['reply_needed', 'request', 'schedule', 'info', 'newsletter', 'notification'] as const
+export type MailType = (typeof MAIL_TYPES)[number]
+
+export const mailTypeTitle: Record<MailType, string> = {
+  reply_needed: '답장 필요',
+  request: '요청·승인',
+  schedule: '일정·마감',
+  info: '정보·공지',
+  newsletter: '뉴스레터·광고',
+  notification: '알림'
+}
+
+/// An ongoing matter Claude grouped mail into ("카이리 지원"); renamed or hidden by the user.
+export interface MailTopic {
+  id: string
+  name: string
+  isHidden: boolean
+  lastMessageAt?: Date
+  messageCount: number
 }
 
 export const mailSnippet = (message: MailMessage): string => message.body.replace(/\n/g, ' ')

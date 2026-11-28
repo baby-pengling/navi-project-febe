@@ -78,36 +78,103 @@ export class FloatingWidgetModel extends Observable {
     this.changed()
   }
 
+  /** Per-section loading: true only while that section has nothing to show yet. */
+  loadingMails = false
+  loadingEvents = false
+  loadingTodos = false
+
+  /// Loads each section on its own so a slow one (Gmail, Google Calendar) doesn't hold back
+  /// the others. Mail and today's events are drawn from Navi's cache first, then replaced by
+  /// the live answer. What is already on screen stays while it refreshes.
   async load(): Promise<void> {
-    if (!this.store || !this.services) return
+    const store = this.store
+    const services = this.services
+    if (!store || !services) return
     const loadingFor = this.userID
     const version = ++this.loadVersion
+    const current = () => this.userID === loadingFor && this.loadVersion === version
+    let failed = false
+    const fail = () => {
+      failed = true
+    }
+
+    this.loadingMails = this.mails.length === 0
+    this.loadingEvents = this.events.length === 0
+    this.loadingTodos = this.todos.length === 0
     this.isLoading = true
     this.loadError = null
     this.changed()
-    const [mails, events, todos, todoCategories, calendarCategories] = await Promise.allSettled([
-      this.services.mail.inbox(),
-      this.services.calendar.todayBriefing(),
-      this.store.todayTodos(),
-      this.store.todoCategories(),
-      this.store.calendarCategories()
-    ])
-    if (this.userID !== loadingFor || this.loadVersion !== version) return
-    if (mails.status === 'fulfilled') {
-      this.mails = mails.value.slice(0, 3).map((message) => ({
+
+    const showMails = (messages: MailMessage[]) => {
+      this.mails = messages.slice(0, 3).map((message) => ({
         id: message.id,
         message,
         briefTitle: message.subject,
         actionNote: message.body.replace(/\s+/g, ' ').slice(0, 90)
       }))
-    } else this.mails = []
-    this.events = events.status === 'fulfilled' ? events.value : []
-    this.todos = todos.status === 'fulfilled' ? todos.value : []
-    this.todoCategories = todoCategories.status === 'fulfilled' ? todoCategories.value : []
-    this.calendarCategories = calendarCategories.status === 'fulfilled' ? calendarCategories.value : []
-    if ([mails, events, todos, todoCategories, calendarCategories].some((result) => result.status === 'rejected')) {
-      this.loadError = '일부 정보를 불러오지 못했어요. 다시 열어 새로고침해 주세요.'
+      this.loadingMails = false
+      this.changed()
     }
+
+    const today = startOfDay(new Date())
+    const tomorrow = startOfDay(new Date(today.getTime() + 36 * 3_600_000))
+
+    const mails = (async () => {
+      let live = false
+      if (this.mails.length === 0) {
+        void services.mail.inbox({ cached: true })
+          .then((cached) => { if (current() && !live && cached.length) showMails(cached) })
+          .catch(() => {})
+      }
+      try {
+        const inbox = await services.mail.inbox()
+        live = true
+        if (current()) showMails(inbox)
+      } catch {
+        fail()
+      }
+    })()
+
+    const events = (async () => {
+      let live = false
+      if (this.events.length === 0) {
+        void services.calendar.events(today, tomorrow, { cached: true })
+          .then((cached) => {
+            if (!current() || live) return
+            this.events = cached
+            this.loadingEvents = false
+            this.changed()
+          })
+          .catch(() => {})
+      }
+      try {
+        const briefing = await services.calendar.todayBriefing()
+        live = true
+        if (current()) {
+          this.events = briefing
+          this.loadingEvents = false
+          this.changed()
+        }
+      } catch {
+        fail()
+      }
+    })()
+
+    const todos = store.todayTodos().then((list) => {
+      if (!current()) return
+      this.todos = list
+      this.loadingTodos = false
+      this.changed()
+    }, fail)
+    const categories = Promise.all([
+      store.todoCategories().then((list) => { if (current()) this.todoCategories = list }, fail),
+      store.calendarCategories().then((list) => { if (current()) this.calendarCategories = list }, fail)
+    ])
+
+    await Promise.all([mails, events, todos, categories])
+    if (!current()) return
+    if (failed) this.loadError = '일부 정보를 불러오지 못했어요. 다시 열어 새로고침해 주세요.'
+    this.loadingMails = this.loadingEvents = this.loadingTodos = false
     this.isLoading = false
     this.changed()
   }

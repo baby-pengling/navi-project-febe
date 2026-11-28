@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { F, T } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
-import { mailSnippet, personDisplay, type MailDraft, type MailMessage } from '@/data/types'
+import { mailSnippet, mailTypeTitle, personDisplay, type MailDraft, type MailMessage, type MailTopic, type MailType } from '@/data/types'
 import { MailTabModel, mailFilterTitle, sameMailFilter, type MailFilter } from '@/models/mail'
 import type { MainDialog } from '../MainWindow'
 import {
@@ -92,6 +92,8 @@ export function MailTabView({ model, onDialog }: {
             }}
           />
         )
+      case 'topics':
+        return <TopicsPanel model={model} onClose={() => model.set('panel', { kind: 'empty' })} />
       case 'replyReview':
       case 'replyEdit': {
         const message = model.message(panel.id)
@@ -114,18 +116,30 @@ export function MailTabView({ model, onDialog }: {
   return (
     <VStack spacing={8} style={{ height: '100%' }}>
       <NaviTabHeader title="메일" searchPrompt="메일 검색" searchText={model.searchText} onSearchChange={(t) => model.set('searchText', t)} />
-      <HStack spacing={10}>
+      <HStack spacing={10} style={{ minWidth: 0 }}>
         <NaviSegmentTabs
           items={model.filterTabs}
           selection={model.filter}
           onSelect={(f) => model.set('filter', f)}
           title={mailFilterTitle}
           isEqual={sameMailFilter}
+          singleLine
+          isGenerated={(f) => f.kind === 'topic' || f.kind === 'pastTopics'}
         />
-        <Spacer />
+        {model.isOrganizing && <span role="status" style={{ ...F.body(10), color: T.purple, whiteSpace: 'nowrap', flexShrink: 0 }}>AI 정리 중…</span>}
+        {model.topics.length > 0 && (
+          <button
+            type="button"
+            onClick={() => model.set('panel', { kind: 'topics' })}
+            className="hover-dim"
+            style={{ ...F.body(12, 'medium'), lineHeight: '16px', height: 28, color: T.purple, background: T.lavender, borderRadius: 7, padding: '0 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            주제 관리
+          </button>
+        )}
         <WidgetLayoutButton control={widgets} />
         <NaviSegmentTabs items={[DRAFTS]} selection={model.filter} onSelect={(f) => model.set('filter', f)} title={mailFilterTitle} isEqual={sameMailFilter} />
-        <NaviPillButton title="새 메일" icon="IconPlus" style="primary" size="large" onClick={() => model.compose()} />
+        <NaviPillButton title="새 메일" icon="IconPlus" style="primary" size="compact" onClick={() => model.compose()} />
       </HStack>
 
       <WidgetColumns id="mail" initialLeft={30} visible={panel.kind === 'empty' || widgets.visible.includes('detail') ? widgets.visible : [...widgets.visible, 'detail']} style={{ paddingBottom: 6 }} panels={{ list:
@@ -147,12 +161,13 @@ export function MailTabView({ model, onDialog }: {
             </>
           ) : (
             <>
-              {model.visibleConversations.length === 0 && (model.isLoading ? <NaviLoadingStatus message="메일을 불러오는 중이에요…" compact /> : <EmptyList text="메일이 없어요." />)}
+              {model.visibleConversations.length === 0 && (model.isLoading || model.isLoadingTopic ? <NaviLoadingStatus message="메일을 불러오는 중이에요…" compact /> : <EmptyList text="메일이 없어요." />)}
               {model.visibleConversations.map(({ latest: message, count }) => (
                 <MailListRow
                   key={message.id}
                   sender={message.sender.name || message.sender.email}
                   count={count}
+                  mailType={message.mailType}
                   subject={message.subject}
                   snippet={mailSnippet(message)}
                   time={MailTabModel.listTime(message.receivedAt)}
@@ -162,6 +177,17 @@ export function MailTabView({ model, onDialog }: {
                   onClick={() => model.open(message.id)}
                 />
               ))}
+              {model.filter.kind === 'all' && model.hasMore && !model.searchText && (
+                <button
+                  type="button"
+                  onClick={() => void model.loadMore()}
+                  disabled={model.isLoadingMore}
+                  className="hover-dim"
+                  style={{ ...F.body(11, 'bold'), color: T.purple, background: T.lavender, borderRadius: 8, padding: '9px 0', marginTop: 4, textAlign: 'center', flexShrink: 0 }}
+                >
+                  {model.isLoadingMore ? '이전 메일을 불러오는 중…' : '이전 메일 30통 더 불러오기'}
+                </button>
+              )}
             </>
           )}
         </VStack>
@@ -184,8 +210,9 @@ function EmptyList({ text }: { text: string }) {
 
 /// Figma "Email Item / Detail": sender, star + time, bold subject (purple when selected),
 /// and a one-line snippet.
-function MailListRow({ sender, subject, snippet, time, count, isStarred, isSelected, onStar, onClick }: {
+function MailListRow({ sender, subject, snippet, time, count, mailType, isStarred, isSelected, onStar, onClick }: {
   sender: string
+  mailType?: MailType
   subject: string
   snippet: string
   time: string
@@ -216,6 +243,7 @@ function MailListRow({ sender, subject, snippet, time, count, isStarred, isSelec
           {sender}
         </span>
         {count && count > 1 && <span aria-label={`대화 ${count}개`} style={{ ...F.body(10, 'bold'), color: T.purple, flexShrink: 0 }}>{count}</span>}
+        {mailType && <MailTypeChip type={mailType} />}
         <Spacer />
         <HStack spacing={5}>
           {isStarred !== undefined && (
@@ -248,6 +276,103 @@ function MailListRow({ sender, subject, snippet, time, count, isStarred, isSelec
 
 const Divider = () => <div style={{ height: 1, background: T.border, flexShrink: 0 }} />
 
+// MARK: - Types and topics
+
+const TYPE_TINTS: Record<MailType, { color: string; background: string }> = {
+  reply_needed: { color: T.red, background: T.redLight },
+  request: { color: T.purple, background: T.lavender },
+  schedule: { color: T.blue, background: T.blueLight },
+  info: { color: T.green, background: T.greenLight },
+  newsletter: { color: T.grayText, background: T.itemBackground },
+  notification: { color: T.grayText, background: T.itemBackground }
+}
+
+function MailTypeChip({ type }: { type: MailType }) {
+  const tint = TYPE_TINTS[type]
+  return (
+    <span title="AI가 분류한 메일 유형" style={{ ...F.body(9, 'bold'), color: tint.color, background: tint.background, border: `1px solid ${type === 'newsletter' || type === 'notification' ? T.border : 'transparent'}`, borderRadius: 8, padding: '1px 6px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+      {mailTypeTitle[type]}
+    </span>
+  )
+}
+
+/// Under the subject: the AI type, and the topic with a picker to move the message.
+function MailOrganizeRow({ model, message }: { model: MailTabModel; message: MailMessage }) {
+  const current = model.topic(message.topicId)
+  const choices = model.topics.filter((t) => !t.isHidden || t.id === message.topicId)
+  return (
+    <HStack spacing={8} style={{ flexWrap: 'wrap' }}>
+      <span style={{ ...F.body(10), color: T.grayText }}>유형</span>
+      {message.mailType && <MailTypeChip type={message.mailType} />}
+      <span style={{ ...F.body(10), color: T.grayText, marginLeft: 6 }}>주제</span>
+      <select
+        aria-label="주제"
+        value={current?.id ?? ''}
+        onChange={(e) => void model.moveToTopic(message.id, e.target.value || undefined)}
+        style={{ ...F.body(11), color: T.ink, background: T.itemBackground, border: `1px solid ${T.border}`, borderRadius: 6, padding: '2px 6px', maxWidth: 220 }}
+      >
+        <option value="">주제 없음</option>
+        {choices.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isHidden ? ' (숨김)' : ''}</option>)}
+      </select>
+    </HStack>
+  )
+}
+
+/// "주제 관리": every topic with its mail count; rename in place, hide or show its tab.
+function TopicsPanel({ model, onClose }: { model: MailTabModel; onClose: () => void }) {
+  const active = new Set(model.activeTopics.map((t) => t.id))
+  const groups: { title: string; topics: MailTopic[] }[] = [
+    { title: '진행 중인 주제', topics: model.topics.filter((t) => !t.isHidden && active.has(t.id)) },
+    { title: '지난 주제 · 30일 동안 새 메일 없음', topics: model.topics.filter((t) => !t.isHidden && !active.has(t.id)) },
+    { title: '숨긴 주제', topics: model.topics.filter((t) => t.isHidden) }
+  ]
+  return (
+    <Pane spacing={14} padding="15px 20px">
+      <NaviPanelHeader title="주제 관리" onClose={onClose} />
+      <span style={{ ...F.body(11, 'light'), color: T.grayText, lineHeight: 1.5 }}>
+        AI가 메일함을 보고 진행 중인 일을 주제로 묶었어요. 이름을 바꾸거나 탭에서 숨길 수 있어요. 메일을 다른 주제로 옮기려면 메일을 열고 주제를 고르세요.
+      </span>
+      <VStack spacing={16} className="scroll" style={{ flex: 1, minHeight: 0 }}>
+        {groups.filter((g) => g.topics.length).map((group) => (
+          <VStack key={group.title} spacing={6}>
+            <span style={{ ...F.title(12), color: T.ink }}>{group.title}</span>
+            {group.topics.map((topic) => <TopicRow key={topic.id} model={model} topic={topic} />)}
+          </VStack>
+        ))}
+      </VStack>
+    </Pane>
+  )
+}
+
+function TopicRow({ model, topic }: { model: MailTabModel; topic: MailTopic }) {
+  const [name, setName] = useState(topic.name)
+  useEffect(() => setName(topic.name), [topic.name])
+  const commit = () => {
+    if (name.trim() && name.trim() !== topic.name) void model.renameTopic(topic.id, name)
+    else setName(topic.name)
+  }
+  return (
+    <HStack spacing={8} style={{ padding: '6px 10px', background: T.itemBackground, borderRadius: 8 }}>
+      <input
+        value={name}
+        aria-label={`${topic.name} 이름`}
+        maxLength={40}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur()
+          if (e.key === 'Escape') setName(topic.name)
+        }}
+        style={{ ...F.body(12, 'bold'), color: topic.isHidden ? T.grayText : T.ink, flex: 1, minWidth: 0 }}
+      />
+      <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap' }}>
+        메일 {topic.messageCount}통{topic.lastMessageAt ? ` · ${MailTabModel.listTime(topic.lastMessageAt)}` : ''}
+      </span>
+      <NaviPillButton title={topic.isHidden ? '다시 보이기' : '숨기기'} onClick={() => void model.setTopicHidden(topic.id, !topic.isHidden)} />
+    </HStack>
+  )
+}
+
 function ItemBox({ children, spacing = 10 }: { children: ReactNode; spacing?: number }) {
   return <VStack spacing={spacing} style={{ padding: '10px 20px', background: T.itemBackground, borderRadius: 10 }}>{children}</VStack>
 }
@@ -268,6 +393,7 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
         <span className="selectable" style={{ ...F.heading(18), color: T.ink }}>
           {message.subject}
         </span>
+        {message.mailType && <MailOrganizeRow model={model} message={message} />}
         <Divider />
         {model.isLoadingThread(message) && <NaviLoadingStatus message="대화 내용을 불러오는 중…" compact />}
         {older.length > 0 && <div className="scroll" style={{ maxHeight: showAll ? 260 : undefined, flexShrink: 0 }}>

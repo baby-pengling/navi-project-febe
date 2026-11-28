@@ -71,7 +71,7 @@ export function WidgetLayoutButton<ID extends string>({ control, inline = false 
   }, [open])
 
   return <div ref={root} style={{ position: 'relative', flexShrink: 0, width: inline && open ? 260 : undefined, display: inline ? 'flex' : undefined, flexDirection: inline ? 'column' : undefined, alignItems: inline ? 'flex-end' : undefined }}>
-    <button type="button" aria-label="위젯 편집" aria-expanded={open} onClick={() => setOpen(!open)} className="widget-layout-trigger" style={{ ...F.body(11, 'medium'), color: T.purple, background: T.lavender, borderRadius: 7, padding: '8px 11px' }}>위젯 편집</button>
+    <button type="button" aria-label="위젯 편집" aria-expanded={open} onClick={() => setOpen(!open)} className="widget-layout-trigger" style={{ ...F.body(12, 'medium'), lineHeight: '16px', height: 28, color: T.purple, background: T.lavender, borderRadius: 7, padding: '0 12px', whiteSpace: 'nowrap' }}>위젯 편집</button>
     {open && <div className="widget-layout-popover" style={{ position: inline ? 'relative' : 'absolute', right: 0, top: inline ? 0 : 'calc(100% + 8px)', width: 260, padding: 12, borderRadius: 12, background: T.cardWhite, boxShadow: '0 12px 36px rgba(25,25,28,.16)', zIndex: 100, ...F.body(11), color: T.ink }}>
       <strong style={{ ...F.heading(13) }}>표시할 위젯과 순서</strong>
       <p style={{ ...F.body(10, 'light'), color: T.grayText, margin: '5px 0 10px' }}>드래그하거나 화살표로 순서를 바꿀 수 있어요.</p>

@@ -1,16 +1,41 @@
 import { Observable } from '@/lib/observable'
 import { format, isToday, startOfDay, DAY } from '@/lib/dates'
 import { isServerError, isUnavailable, edgeMessage, type EdgeServices, type MailService } from '@/data/edge'
-import { newMailDraft, type MailDraft, type MailMessage } from '@/data/types'
+import { newMailDraft, type MailDraft, type MailMessage, type MailTopic } from '@/data/types'
 import type { TodoTabModel } from './todo'
 
-export type MailFilter = { kind: 'all' } | { kind: 'starred' } | { kind: 'category'; name: string } | { kind: 'drafts' }
+export type MailFilter =
+  | { kind: 'all' }
+  | { kind: 'starred' }
+  | { kind: 'category'; name: string }
+  /** An AI topic ("카이리 지원"). */
+  | { kind: 'topic'; id: string; name: string }
+  /** Topics with no new mail for TOPIC_ACTIVE_DAYS. */
+  | { kind: 'pastTopics' }
+  | { kind: 'drafts' }
 
-export const mailFilterTitle = (filter: MailFilter): string =>
-  filter.kind === 'all' ? '전체' : filter.kind === 'starred' ? '즐겨찾기' : filter.kind === 'drafts' ? '임시 보관함' : filter.name
+export const mailFilterTitle = (filter: MailFilter): string => {
+  switch (filter.kind) {
+    case 'all': return '전체'
+    case 'starred': return '즐겨찾기'
+    case 'drafts': return '임시 보관함'
+    case 'pastTopics': return '지난 주제'
+    case 'topic':
+    case 'category': return filter.name
+  }
+}
 
-export const sameMailFilter = (a: MailFilter, b: MailFilter): boolean =>
-  a.kind === b.kind && (a.kind !== 'category' || a.name === (b as { name: string }).name)
+export const sameMailFilter = (a: MailFilter, b: MailFilter): boolean => {
+  if (a.kind !== b.kind) return false
+  if (a.kind === 'topic') return a.id === (b as { id: string }).id
+  if (a.kind === 'category') return a.name === (b as { name: string }).name
+  return true
+}
+
+/// A topic with no new mail for this long moves to "지난 주제".
+const TOPIC_ACTIVE_DAYS = 30
+/// `POST mail/classify` rounds per load (60 messages each).
+const MAX_CLASSIFY_ROUNDS = 4
 
 function conversationKey(message: MailMessage, self: string): string {
   if (message.threadId) return `thread:${message.threadId}`
@@ -29,6 +54,8 @@ export type MailPanel =
   | { kind: 'compose'; draft: MailDraft }
   | { kind: 'replyReview'; id: string }
   | { kind: 'replyEdit'; id: string }
+  /** Rename / hide topics. */
+  | { kind: 'topics' }
 
 /// State for the "메일" tab (Figma "08 메일"). Messages, labels, drafts, sending, and AI
 /// summaries go through the `mail` Edge Function; failures show as `errorMessage`.
@@ -45,11 +72,26 @@ export class MailTabModel extends Observable {
   isSending = false
   /** Messages whose summary request is in flight. */
   loadingSummaryIDs = new Set<string>()
+  /** AI topics, newest activity first. */
+  topics: MailTopic[] = []
+  /** New mail is being sorted into types and topics. */
+  isOrganizing = false
+  /** Older inbox mail exists beyond what's loaded ("메일 더 불러오기"). */
+  hasMore = false
+  isLoadingMore = false
+  /** A topic tab's mail is being fetched. */
+  isLoadingTopic = false
+  private nextPageToken: string | undefined
+  /** Older pages were loaded, so a refresh keeps the current page token. */
+  private hasPagedBack = false
+  private loadedTopicIDs = new Set<string>()
 
   readonly senderAddress: string
   private loadedSummaryIDs = new Set<string>()
   private threadCache = new Map<string, MailMessage[]>()
   private loadingThreadKeys = new Set<string>()
+  /** Messages whose full body (HTML or text) was loaded. */
+  private loadedBodyIDs = new Set<string>()
 
   constructor(
     private todoModel: TodoTabModel,
@@ -64,29 +106,98 @@ export class MailTabModel extends Observable {
   set<K extends 'filter' | 'searchText' | 'panel' | 'errorMessage'>(key: K, value: this[K]): void {
     this[key] = value
     this.changed()
+    if (key === 'filter') void this.loadFilterMail()
   }
 
-  /// Loads messages (with Gmail labels as categories) and drafts.
+  /// Keeps what's on screen and adds `incoming` (fresh copies win, but bodies, summaries and
+  /// drafts already loaded this session stay).
+  private merge(incoming: MailMessage[], options: { replaceFirstPage?: boolean } = {}): void {
+    const fresh = new Map(incoming.map((m) => [m.id, m]))
+    const keep = (previous: MailMessage, next: MailMessage): MailMessage => ({
+      ...next,
+      body: previous.bodyHtml || this.loadedBodyIDs.has(next.id) ? previous.body : next.body,
+      bodyHtml: previous.bodyHtml ?? next.bodyHtml,
+      summary: previous.summary,
+      suggestedTodo: previous.suggestedTodo,
+      replyDraft: previous.replyDraft,
+      category: next.category ?? previous.category
+    })
+    const updated = this.messages.map((m) => (fresh.has(m.id) ? keep(m, fresh.get(m.id)!) : m))
+    const known = new Set(this.messages.map((m) => m.id))
+    const added = incoming.filter((m) => !known.has(m.id))
+    this.messages = options.replaceFirstPage ? [...added, ...updated] : [...updated, ...added]
+  }
+
+  /// "메일 더 불러오기": the next 30 older inbox messages, then sorts them into topics.
+  async loadMore(): Promise<void> {
+    const mail = this.services?.mail
+    if (!mail || !this.nextPageToken || this.isLoadingMore) return
+    this.isLoadingMore = true
+    this.changed()
+    try {
+      const page = await mail.inboxPage({ pageToken: this.nextPageToken })
+      this.merge(page.messages)
+      this.nextPageToken = page.nextPageToken
+      this.hasMore = !!page.nextPageToken
+      this.hasPagedBack = true
+    } catch (error) {
+      this.errorMessage = edgeMessage(error) ?? '메일을 더 불러오지 못했어요.'
+    } finally {
+      this.isLoadingMore = false
+      this.changed()
+    }
+    void this.organize()
+  }
+
+  /// A topic tab shows all of that topic's mail, not only what the inbox page holds.
+  private async loadFilterMail(): Promise<void> {
+    const mail = this.services?.mail
+    const filter = this.filter
+    if (!mail || (filter.kind !== 'topic' && filter.kind !== 'pastTopics')) return
+    const ids = (filter.kind === 'topic' ? [filter.id] : this.pastTopics.map((t) => t.id)).filter((id) => !this.loadedTopicIDs.has(id))
+    if (ids.length === 0) return
+    this.isLoadingTopic = true
+    this.changed()
+    try {
+      this.merge(await mail.topicMessages(ids))
+      ids.forEach((id) => this.loadedTopicIDs.add(id))
+    } catch (error) {
+      this.errorMessage = edgeMessage(error) ?? '주제 메일을 불러오지 못했어요.'
+    } finally {
+      this.isLoadingTopic = false
+      this.changed()
+    }
+  }
+
+  /// Loads messages (with Gmail labels as categories) and drafts. On a first load the cached
+  /// inbox is shown while Gmail is checked, so the list doesn't wait on Gmail.
   async load(): Promise<void> {
     const mail = this.services?.mail
     if (!mail) return
     this.isLoading = true
     this.changed()
+    let synced = false
+    if (this.messages.length === 0) {
+      void mail
+        .inbox({ cached: true })
+        .then((cached) => {
+          if (synced || this.messages.length || !cached.length) return
+          this.messages = cached
+          this.changed()
+        })
+        .catch(() => {})
+    }
+    const drafts = mail.drafts().catch(() => this.drafts)
     try {
-      const inbox = await mail.inbox()
-      // Keep summaries already opened in this session.
-      this.messages = inbox.map((fresh) => {
-        const previous = this.message(fresh.id)
-        if (!previous) return fresh
-        return {
-          ...fresh,
-          summary: previous.summary,
-          suggestedTodo: previous.suggestedTodo,
-          replyDraft: previous.replyDraft,
-          category: fresh.category ?? previous.category
-        }
-      })
-      this.drafts = await mail.drafts().catch(() => this.drafts)
+      const page = await mail.inboxPage()
+      synced = true
+      // New mail goes on top; older pages and topic mail already loaded stay.
+      this.merge(page.messages, { replaceFirstPage: true })
+      if (!this.hasPagedBack) {
+        this.nextPageToken = page.nextPageToken
+        this.hasMore = !!page.nextPageToken
+      }
+      this.drafts = await drafts
       this.errorMessage = null
     } catch (error) {
       this.errorMessage = edgeMessage(error) ?? '메일을 불러오지 못했어요.'
@@ -94,23 +205,137 @@ export class MailTabModel extends Observable {
       this.isLoading = false
       this.changed()
     }
+    void this.organize()
   }
 
-  get filterTabs(): MailFilter[] {
-    const categories: string[] = []
-    for (const message of this.messages) {
-      if (message.category && !categories.includes(message.category)) categories.push(message.category)
+  // MARK: - Types and topics
+
+  /// Loads topics, then has Claude sort unclassified inbox mail into types and topics.
+  /// Runs after the inbox shows; failures only leave mail unsorted.
+  async organize(): Promise<void> {
+    const mail = this.services?.mail
+    if (!mail || this.isOrganizing) return
+    this.isOrganizing = true
+    this.changed()
+    try {
+      this.topics = await mail.topics().catch(() => this.topics)
+      this.changed()
+      for (let round = 0; round < MAX_CLASSIFY_ROUNDS; round++) {
+        if (round === 0 && this.messages.length && this.messages.every((m) => m.mailType)) break
+        const result = await mail.classify()
+        const labels = new Map(result.labels.map((l) => [l.messageId, l]))
+        const apply = (m: MailMessage) => {
+          const label = labels.get(m.id)
+          return label ? { ...m, mailType: label.mailType, topicId: label.topicId } : m
+        }
+        this.messages = this.messages.map(apply)
+        this.threadCache.forEach((messages, key) => this.threadCache.set(key, messages.map(apply)))
+        this.topics = result.topics
+        this.loadedTopicIDs.clear()
+        this.changed()
+        if (!result.remaining) break
+      }
+    } catch (error) {
+      if (!isUnavailable(error)) this.errorMessage = edgeMessage(error) ?? '메일을 주제별로 정리하지 못했어요.'
+    } finally {
+      this.isOrganizing = false
+      this.changed()
     }
-    return [{ kind: 'all' }, { kind: 'starred' }, ...categories.map((name) => ({ kind: 'category' as const, name }))]
+    void this.loadFilterMail()
+  }
+
+  private isActive(topic: MailTopic, now = Date.now()): boolean {
+    return !!topic.lastMessageAt && now - topic.lastMessageAt.getTime() < TOPIC_ACTIVE_DAYS * DAY
+  }
+
+  /// Topics shown as tabs: not hidden, with mail in the last TOPIC_ACTIVE_DAYS.
+  get activeTopics(): MailTopic[] {
+    return this.topics.filter((t) => !t.isHidden && t.messageCount > 0 && this.isActive(t))
+  }
+
+  /// Older topics, collected under "지난 주제".
+  get pastTopics(): MailTopic[] {
+    return this.topics.filter((t) => !t.isHidden && t.messageCount > 0 && !this.isActive(t))
+  }
+
+  topic(id: string | undefined): MailTopic | undefined {
+    return id ? this.topics.find((t) => t.id === id) : undefined
+  }
+
+  /// Renames a topic (its tab follows).
+  async renameTopic(id: string, name: string): Promise<void> {
+    const trimmed = name.trim()
+    const old = this.topic(id)
+    if (!old || !trimmed || trimmed === old.name) return
+    this.updateTopicLocally(id, { name: trimmed })
+    try {
+      await this.services?.mail.updateTopic(id, { name: trimmed })
+    } catch (error) {
+      this.updateTopicLocally(id, { name: old.name })
+      this.set('errorMessage', edgeMessage(error) ?? '주제 이름을 바꾸지 못했어요.')
+    }
+  }
+
+  /// Hides or shows a topic's tab. Its mail stays in "전체".
+  async setTopicHidden(id: string, isHidden: boolean): Promise<void> {
+    if (!this.topic(id)) return
+    this.updateTopicLocally(id, { isHidden })
+    if (isHidden && this.filter.kind === 'topic' && this.filter.id === id) this.filter = { kind: 'all' }
+    this.changed()
+    try {
+      await this.services?.mail.updateTopic(id, { hidden: isHidden })
+    } catch (error) {
+      this.updateTopicLocally(id, { isHidden: !isHidden })
+      this.set('errorMessage', edgeMessage(error) ?? '주제 표시 설정을 바꾸지 못했어요.')
+    }
+  }
+
+  /// Moves a message to another topic (undefined takes it out of its topic).
+  async moveToTopic(messageID: string, topicID: string | undefined): Promise<void> {
+    const message = this.message(messageID)
+    if (!message || message.topicId === topicID) return
+    const from = message.topicId
+    const recount = (id: string | undefined, delta: number) => {
+      const topic = this.topic(id)
+      if (topic) this.updateTopicLocally(topic.id, { messageCount: Math.max(0, topic.messageCount + delta) })
+    }
+    this.updateMessage(messageID, { topicId: topicID })
+    recount(from, -1)
+    recount(topicID, 1)
+    try {
+      await this.services?.mail.setTopic(messageID, topicID)
+    } catch (error) {
+      this.updateMessage(messageID, { topicId: from })
+      recount(topicID, -1)
+      recount(from, 1)
+      this.set('errorMessage', edgeMessage(error) ?? '메일을 다른 주제로 옮기지 못했어요.')
+    }
+  }
+
+  private updateTopicLocally(id: string, change: Partial<MailTopic>): void {
+    this.topics = this.topics.map((t) => (t.id === id ? { ...t, ...change } : t))
+    this.changed()
+  }
+
+  /// 전체 · 즐겨찾기 · AI topics (newest activity first) · 지난 주제.
+  get filterTabs(): MailFilter[] {
+    const topics = this.activeTopics.map((t) => ({ kind: 'topic' as const, id: t.id, name: t.name }))
+    return [{ kind: 'all' }, { kind: 'starred' }, ...topics, ...(this.pastTopics.length ? [{ kind: 'pastTopics' as const }] : [])]
   }
 
   get visibleMessages(): MailMessage[] {
     const query = this.searchText.trim().toLowerCase()
     const filter = this.filter
     return this.messages
-      .filter((m) =>
-        filter.kind === 'starred' ? m.isStarred : filter.kind === 'category' ? m.category === filter.name : true
-      )
+      .filter((m) => {
+        switch (filter.kind) {
+          case 'starred': return m.isStarred
+          case 'category': return m.category === filter.name
+          case 'topic': return m.topicId === filter.id
+          case 'pastTopics': return this.pastTopics.some((t) => t.id === m.topicId)
+          default: return true
+        }
+      })
       .filter(
         (m) =>
           !query ||
@@ -191,15 +416,19 @@ export class MailTabModel extends Observable {
           .finally(() => { this.loadingThreadKeys.delete(key); this.changed() })
       }
     }
-    if (!mail || this.loadingSummaryIDs.has(id) || (this.loadedSummaryIDs.has(id) && this.message(id)?.bodyHtml)) return
+    if (!mail || this.loadingSummaryIDs.has(id) || (this.loadedSummaryIDs.has(id) && this.loadedBodyIDs.has(id))) return
     this.loadingSummaryIDs = new Set(this.loadingSummaryIDs).add(id)
     this.changed()
     ;(async () => {
       try {
-        await mail.setRead(id, true).catch(() => {})
-        if (!this.message(id)?.bodyHtml) {
+        // Marking read doesn't block the body.
+        void mail.setRead(id, true).catch(() => {})
+        if (!this.loadedBodyIDs.has(id)) {
           const body = await mail.body(id).catch(() => undefined)
-          if (body !== undefined) this.updateMessage(id, body)
+          if (body !== undefined) {
+            this.loadedBodyIDs.add(id)
+            this.updateMessage(id, body)
+          }
         }
         if (!this.loadedSummaryIDs.has(id)) {
           try {

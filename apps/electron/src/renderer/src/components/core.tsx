@@ -383,7 +383,8 @@ export function NaviPillButton({ title, icon, style = 'accent', size = 'regular'
   title: string
   icon?: string
   style?: 'accent' | 'success' | 'outline' | 'primary'
-  size?: 'regular' | 'large'
+  /** `compact`: 28pt tall, for toolbars next to tabs. */
+  size?: 'compact' | 'regular' | 'large'
   disabled?: boolean
   isLoading?: boolean
   loadingMessage?: string
@@ -395,7 +396,7 @@ export function NaviPillButton({ title, icon, style = 'accent', size = 'regular'
     outline: [T.grayText, T.cardWhite],
     primary: [T.cardWhite, T.purple]
   }[style]
-  const radius = size === 'large' ? 10 : 8
+  const radius = size === 'large' ? 10 : size === 'compact' ? 7 : 8
   return (
     <button
       type="button"
@@ -407,10 +408,14 @@ export function NaviPillButton({ title, icon, style = 'accent', size = 'regular'
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 5,
+        gap: 6,
         color: colors[0],
         background: colors[1],
-        padding: size === 'large' ? '10px 25px' : '8px 20px',
+        lineHeight: '16px',
+        // With a leading icon the left side looks heavier, so it gets a little less padding.
+        padding: size === 'large' ? (icon ? '10px 22px 10px 18px' : '10px 25px')
+          : size === 'compact' ? (icon ? '6px 14px 6px 11px' : '6px 14px')
+          : icon ? '8px 18px 8px 15px' : '8px 20px',
         borderRadius: radius,
         border: style === 'outline' ? `1px solid ${T.border}` : 'none',
         flexShrink: 0,
@@ -418,7 +423,7 @@ export function NaviPillButton({ title, icon, style = 'accent', size = 'regular'
         opacity: disabled ? 0.6 : 1
       }}
     >
-      {isLoading ? <span className="navi-loading-logo" style={style === 'primary' ? { background: T.cardWhite, borderRadius: '50%', padding: 2 } : undefined}><NaviLogoMark width={20} /></span> : icon && <NaviIcon name={icon} />}
+      {isLoading ? <span className="navi-loading-logo" style={style === 'primary' ? { background: T.cardWhite, borderRadius: '50%', padding: 2 } : undefined}><NaviLogoMark width={20} /></span> : icon && <NaviIcon name={icon} size={13} />}
       <span style={isLoading ? F.body(10, 'light') : undefined}>{isLoading ? loadingMessage ?? `${title} 중…` : title}</span>
     </button>
   )
@@ -483,16 +488,16 @@ export function NaviCompressButton() {
         color: T.cardWhite,
         background: T.purple,
         borderRadius: 5,
-        padding: 8,
-        width: 36,
-        height: 35,
+        padding: 6,
+        width: 28,
+        height: 27,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0
       }}
     >
-      <NaviIcon name="IconCompress" size={19} style={{ transform: 'rotate(90deg)' }} />
+      <NaviIcon name="IconCompress" size={15} style={{ transform: 'rotate(90deg)' }} />
     </button>
   )
 }
@@ -699,36 +704,81 @@ export function NaviDialogCard({ children, spacing = 10 }: { children: ReactNode
 // MARK: - Tabs, subtitles, prompt input
 
 /// Figma "Tab": selected is lavender with a purple border and bold purple label.
-export function NaviSegmentTabs<Item>({ items, selection, onSelect, title, isEqual = (a, b) => a === b }: {
+export function NaviSegmentTabs<Item>({ items, selection, onSelect, title, isEqual = (a, b) => a === b, singleLine = false, isGenerated }: {
   items: Item[]
   selection: Item
   onSelect: (item: Item) => void
   title: (item: Item) => string
   isEqual?: (a: Item, b: Item) => boolean
+  /** One row that scrolls sideways instead of wrapping (for a variable number of tabs). */
+  singleLine?: boolean
+  /** Tabs Navi's AI created (mail topics): outlined, after a divider, and the only part that
+   *  scrolls; the other tabs stay pinned on the left. */
+  isGenerated?: (item: Item) => boolean
 }) {
+  const tab = (item: Item) => {
+    const isSelected = isEqual(item, selection)
+    const generated = isGenerated?.(item) ?? false
+    return (
+      <button
+        key={title(item)}
+        type="button"
+        aria-pressed={isSelected}
+        title={generated ? 'AI가 메일함을 보고 만든 주제' : undefined}
+        onClick={() => onSelect(item)}
+        style={{
+          ...F.body(12, isSelected ? 'bold' : 'medium'),
+          lineHeight: '16px',
+          height: 28,
+          display: 'inline-flex',
+          alignItems: 'center',
+          color: isSelected ? T.purple : T.grayText,
+          background: isSelected ? T.lavender : generated ? 'transparent' : T.cardWhite,
+          padding: '0 14px',
+          borderRadius: 7,
+          border: `1px solid ${isSelected ? T.purple : generated ? T.border : 'transparent'}`,
+          whiteSpace: 'nowrap',
+          flexShrink: 0
+        }}
+      >
+        {title(item)}
+      </button>
+    )
+  }
+  // A plain mouse wheel scrolls a single-line row sideways.
+  const wheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
+  }
+  // Marks the row as scrolled so CSS can fade its left edge.
+  const scrolled = (e: React.UIEvent<HTMLDivElement>) => {
+    e.currentTarget.dataset.scrolled = String(e.currentTarget.scrollLeft > 2)
+  }
+  const scrolling: CSSProperties = { flexWrap: 'nowrap', flex: 1, minWidth: 0, overflowX: 'auto', paddingRight: 36 }
+
+  if (isGenerated) {
+    const pinned = items.filter((item) => !isGenerated(item))
+    const generated = items.filter(isGenerated)
+    return (
+      <HStack spacing={10} style={{ flexWrap: 'nowrap', flex: 1, minWidth: 0 }}>
+        {pinned.map(tab)}
+        {generated.length > 0 && <span aria-hidden style={{ width: 1, height: 16, background: T.border, flexShrink: 0 }} />}
+        {generated.length > 0 && (
+          <HStack spacing={10} className="scroll-x" style={scrolling} onWheel={wheel} onScroll={scrolled}>
+            {generated.map(tab)}
+          </HStack>
+        )}
+      </HStack>
+    )
+  }
   return (
-    <HStack spacing={10} style={{ flexWrap: 'wrap' }}>
-      {items.map((item) => {
-        const isSelected = isEqual(item, selection)
-        return (
-          <button
-            key={title(item)}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() => onSelect(item)}
-            style={{
-              ...F.paperlogy(14, isSelected ? 'bold' : 'regular'),
-              color: isSelected ? T.purple : T.grayText,
-              background: isSelected ? T.lavender : T.cardWhite,
-              padding: '7px 25px',
-              borderRadius: 8,
-              border: `1px solid ${isSelected ? T.purple : 'transparent'}`
-            }}
-          >
-            {title(item)}
-          </button>
-        )
-      })}
+    <HStack
+      spacing={10}
+      className={singleLine ? 'scroll-x' : undefined}
+      style={singleLine ? scrolling : { flexWrap: 'wrap' }}
+      onWheel={singleLine ? wheel : undefined}
+      onScroll={singleLine ? scrolled : undefined}
+    >
+      {items.map(tab)}
     </HStack>
   )
 }
@@ -757,9 +807,11 @@ export function NaviGroupSubtitle({ title, count, isAlert }: { title: string; co
 
 /// Figma "Input / Chat": a white prompt bar with a purple ↑ send button, or a lavender
 /// "Enter" button for the todo quick-add bar.
-export function NaviPromptInput({ prompt, action = 'send', onSubmit }: {
+export function NaviPromptInput({ prompt, action = 'send', compact = false, onSubmit }: {
   prompt: string
   action?: 'send' | 'enter'
+  /** Smaller bar for the floating widget. */
+  compact?: boolean
   onSubmit: (text: string) => void
 }) {
   const [text, setText] = useState('')
@@ -770,7 +822,7 @@ export function NaviPromptInput({ prompt, action = 'send', onSubmit }: {
     setText('')
   }
   return (
-    <HStack style={{ padding: '8px 14px', background: T.cardWhite, borderRadius: 12 }}>
+    <HStack style={{ padding: compact ? '5px 6px 5px 12px' : '8px 14px', background: T.cardWhite, borderRadius: compact ? 10 : 12 }}>
       <input
         value={text}
         placeholder={prompt}
@@ -778,7 +830,7 @@ export function NaviPromptInput({ prompt, action = 'send', onSubmit }: {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
         }}
-        style={{ ...F.body(14, 'medium'), color: T.ink, flex: 1 }}
+        style={{ ...F.body(compact ? 12 : 14, 'medium'), color: T.ink, flex: 1, minWidth: 0 }}
       />
       <button
         type="button"
@@ -787,11 +839,11 @@ export function NaviPromptInput({ prompt, action = 'send', onSubmit }: {
         className="hover-dim"
         style={
           action === 'send'
-            ? { color: T.cardWhite, background: T.purple, padding: '10px 15px', borderRadius: 10, display: 'flex' }
+            ? { color: T.cardWhite, background: T.purple, padding: compact ? '6px 10px' : '10px 15px', borderRadius: compact ? 7 : 10, display: 'flex' }
             : { ...F.body(12, 'bold'), color: T.purple, background: T.lavender, padding: '10px 25px', borderRadius: 10 }
         }
       >
-        {action === 'send' ? <NaviIcon name="IconUpArrow" /> : 'Enter'}
+        {action === 'send' ? <NaviIcon name="IconUpArrow" size={compact ? 12 : undefined} /> : 'Enter'}
       </button>
     </HStack>
   )

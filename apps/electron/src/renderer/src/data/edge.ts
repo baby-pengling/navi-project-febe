@@ -13,6 +13,8 @@ import type {
   DashboardMail,
   MailDraft,
   MailMessage,
+  MailTopic,
+  MailType,
   NaviCategory,
   NewEventDraft,
   PrepSuggestion,
@@ -186,6 +188,32 @@ interface MessageDTO {
   received_at: string
   starred?: boolean | null
   label_ids?: string[] | null
+  mail_type?: MailType | null
+  topic_id?: string | null
+}
+
+interface TopicDTO {
+  id: string
+  name: string
+  is_hidden: boolean
+  last_message_at?: string | null
+  message_count?: number | null
+}
+
+const toTopic = (dto: TopicDTO): MailTopic => ({
+  id: dto.id,
+  name: dto.name,
+  isHidden: dto.is_hidden,
+  lastMessageAt: parseDate(dto.last_message_at) ?? undefined,
+  messageCount: dto.message_count ?? 0
+})
+
+/// Result of one `POST /mail/classify` round.
+export interface MailClassification {
+  labels: { messageId: string; mailType: MailType; topicId?: string }[]
+  topics: MailTopic[]
+  /** More unclassified inbox mail is waiting; call again. */
+  remaining: boolean
 }
 
 interface DraftDTO {
@@ -228,14 +256,40 @@ export interface MailInsight {
 export class MailService {
   constructor(private edge: EdgeClient) {}
 
+  /// Gmail labels change rarely; one request serves the cached and live inbox alike.
+  private labelNames: Promise<Map<string, string>> | null = null
+
   /// The inbox, newest first, with Gmail label names as categories. A labels failure only
-  /// drops the categories.
-  async inbox(): Promise<MailMessage[]> {
-    const labelsRequest = this.labels().catch(() => [])
-    const rows = await this.messages()
-    const labels = new Map<string, string>()
-    for (const label of await labelsRequest) if (!labels.has(label.id)) labels.set(label.id, label.name)
-    return rows.map((row) => MailService.message(row, labels))
+  /// drops the categories. `cached` answers from Navi's cache without asking Gmail.
+  async inbox(options: { cached?: boolean } = {}): Promise<MailMessage[]> {
+    return (await this.inboxPage(options)).messages
+  }
+
+  /// One page of the inbox (30 messages); pass the previous page's `nextPageToken` for older
+  /// mail. No token means there's nothing older.
+  async inboxPage(options: { cached?: boolean; pageToken?: string } = {}): Promise<{ messages: MailMessage[]; nextPageToken?: string }> {
+    if (!this.labelNames || (!options.cached && !options.pageToken)) {
+      const request = this.labels()
+        .then((list) => {
+          const names = new Map<string, string>()
+          for (const label of list) if (!names.has(label.id)) names.set(label.id, label.name)
+          return names
+        })
+        .catch(() => new Map<string, string>())
+      // A refresh keeps the previous names until the new ones arrive.
+      this.labelNames = this.labelNames ? request.then((names) => (names.size ? names : this.labelNames!)) : request
+    }
+    const page = await this.messages({ cached: options.cached, pageToken: options.pageToken })
+    const labels = await this.labelNames
+    return { messages: page.messages.map((row) => MailService.message(row, labels)), nextPageToken: page.next_page_token ?? undefined }
+  }
+
+  /// Every message Navi has filed under these topics, whatever its age (from the cache).
+  async topicMessages(topicIDs: string[]): Promise<MailMessage[]> {
+    if (topicIDs.length === 0) return []
+    const page = await this.messages({ topicIDs })
+    const labels = (await this.labelNames?.catch(() => undefined)) ?? new Map<string, string>()
+    return page.messages.map((row) => MailService.message(row, labels))
   }
 
   /// Full body text (`GET /mail/messages/:id`).
@@ -292,6 +346,8 @@ export class MailService {
       receivedAt: parseDate(row.received_at) ?? new Date(),
       isStarred: row.starred ?? false,
       category: (row.label_ids ?? []).map((id) => labels.get(id)).find((name) => name !== undefined),
+      mailType: row.mail_type ?? undefined,
+      topicId: row.topic_id ?? undefined,
       summary: []
     }
   }
@@ -309,11 +365,15 @@ export class MailService {
   }
 
   /// `GET /mail/messages?filter=` (all / starred / label).
-  private async messages(filter = 'all', labelID?: string, query?: string): Promise<MessageDTO[]> {
-    const response = await this.edge.call<{ messages: MessageDTO[] }>('GET', 'mail/messages', {
-      query: { filter, label_id: labelID, q: query || undefined }
+  private async messages(options: { cached?: boolean; pageToken?: string; topicIDs?: string[] } = {}) {
+    return await this.edge.call<{ messages: MessageDTO[]; next_page_token?: string | null }>('GET', 'mail/messages', {
+      query: {
+        filter: 'all',
+        cached: options.cached ? 'true' : undefined,
+        page_token: options.pageToken,
+        topic_ids: options.topicIDs?.map((id) => id.toLowerCase()).join(',')
+      }
     })
-    return response.messages
   }
 
   /// `PATCH /mail/messages/:id/star-state {starred}`.
@@ -330,6 +390,36 @@ export class MailService {
   private async labels(): Promise<{ id: string; name: string }[]> {
     const response = await this.edge.call<{ labels: { id: string; name: string }[] }>('GET', 'mail/labels')
     return response.labels
+  }
+
+  /// `POST /mail/classify`: types and topics for up to 60 unclassified inbox messages (Claude).
+  async classify(): Promise<MailClassification> {
+    const response = await this.edge.call<{
+      labels: { message_id: string; mail_type: MailType; topic_id?: string | null }[]
+      topics: TopicDTO[]
+      remaining: boolean
+    }>('POST', 'mail/classify', { idempotent: true })
+    return {
+      labels: response.labels.map((l) => ({ messageId: l.message_id, mailType: l.mail_type, topicId: l.topic_id ?? undefined })),
+      topics: response.topics.map(toTopic),
+      remaining: response.remaining
+    }
+  }
+
+  /// `GET /mail/topics`.
+  async topics(): Promise<MailTopic[]> {
+    const response = await this.edge.call<{ topics: TopicDTO[] }>('GET', 'mail/topics')
+    return response.topics.map(toTopic)
+  }
+
+  /// `PATCH /mail/topics/:id {name?, hidden?}`.
+  async updateTopic(id: string, change: { name?: string; hidden?: boolean }): Promise<void> {
+    await this.edge.call('PATCH', `mail/topics/${id.toLowerCase()}`, { body: change })
+  }
+
+  /// `PATCH /mail/messages/:id/topic {topic_id}`; undefined takes it out of its topic.
+  async setTopic(messageID: string, topicID: string | undefined): Promise<void> {
+    await this.edge.call('PATCH', `mail/messages/${messageID.toLowerCase()}/topic`, { body: { topic_id: topicID ?? null } })
   }
 
   /// `GET /mail/drafts`.
@@ -405,12 +495,18 @@ export class CalendarService {
     private client: SupabaseClient
   ) {}
 
-  /// `GET /calendar/events?start=&end=`.
-  async events(start: Date, end: Date): Promise<DashboardEvent[]> {
+  /// `GET /calendar/events?start=&end=`. `cached` answers from Navi's cache without asking
+  /// Google (fast, possibly stale); otherwise Google is the source of truth.
+  async events(start: Date, end: Date, options: { cached?: boolean } = {}): Promise<DashboardEvent[]> {
     const response = await this.edge.call<{ events: EventDTO[] }>('GET', 'calendar/events', {
-      query: { start: formatDate(start), end: formatDate(end) }
+      query: { start: formatDate(start), end: formatDate(end), cached: options.cached ? 'true' : undefined }
     })
     return response.events.map(toEvent)
+  }
+
+  /// `DELETE /calendar/events/:id`: removes the event from Google Calendar as well.
+  async remove(id: string): Promise<void> {
+    await this.edge.call('DELETE', `calendar/events/${id.toLowerCase()}`, { idempotent: true })
   }
 
   /// `GET /calendar/briefing/today` (visible categories only, in time order).

@@ -44,6 +44,33 @@ body.widget {
   background: transparent;
 }
 
+/* Sideways-scrolling tab rows: no visible scrollbar. */
+.scroll-x {
+  scrollbar-width: none;
+  /* Fade the right edge so a cut-off tab reads as "more to the side". */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+/* Scrolled away from the start: fade the left edge too. */
+.scroll-x[data-scrolled='true'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 36px), transparent);
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* macOS main window: drag area where the title bar was (see main.tsx). */
+.titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  -webkit-app-region: drag;
+  z-index: 1000;
+}
+
 button {
   font: inherit;
   color: inherit;
