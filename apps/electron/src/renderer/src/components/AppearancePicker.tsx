@@ -2,7 +2,7 @@ import { F, T } from '@/lib/theme'
 import { COLOR_PAIRS, SHAPES, TEXTURES, type AgentAppearance } from '@/lib/appearance'
 import { HStack, NaviMascot, VStack } from './core'
 
-const COLOR_NAMES = { purple: '보라', coral: '코랄', blue: '파랑', mint: '민트', yellow: '노랑', pink: '분홍', teal: '청록' }
+const COLOR_NAMES = { purple: '보라', coral: '코랄', blue: '파랑', mint: '민트', yellow: '노랑', pink: '분홍', teal: '청록', red: '빨강', orange: '주황', lavender: '라벤더', magenta: '자홍', cream: '크림', aqua: '아쿠아', lime: '연두' }
 const TEXTURE_NAMES = { basic: 'Basic', jelly: 'Jelly', fluffy: 'Fluffy', glow: 'Glow', clay: 'Clay', ice: 'Ice', gem: 'Gem', icecream: 'Ice cream', knit: 'Knit', donut: 'Donut', metal: 'Metal', balloon: 'Balloon' }
 
 export function AppearancePicker({ value, onChange }: { value: AgentAppearance; onChange: (value: AgentAppearance) => void }) {

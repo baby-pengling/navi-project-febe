@@ -5,13 +5,20 @@ export const TEXTURES = ['basic', 'jelly', 'fluffy', 'glow', 'clay', 'ice', 'gem
 export type AgentTexture = typeof TEXTURES[number]
 
 export const COLOR_PAIRS = [
-  { id: 'purple', main: '#7165FF', primary: '#7165FF', dot: '#D5FF63' },
-  { id: 'coral', main: '#FF756B', primary: '#BD4138', dot: '#FFD657' },
-  { id: 'blue', main: '#7799FF', primary: '#355CBF', dot: '#FFFFFF' },
-  { id: 'mint', main: '#67D5B9', primary: '#087662', dot: '#4C3BFF' },
-  { id: 'yellow', main: '#FFCE55', primary: '#866000', dot: '#7165FF' },
-  { id: 'pink', main: '#F5ADBF', primary: '#A33C62', dot: '#4269EF' },
-  { id: 'teal', main: '#006C63', primary: '#006C63', dot: '#FF756B' }
+  { id: 'purple', main: '#7165FF', dot: '#D5FF63' },
+  { id: 'coral', main: '#FF756B', dot: '#FFD657' },
+  { id: 'blue', main: '#7799FF', dot: '#FFD657' },
+  { id: 'mint', main: '#67D5B9', dot: '#4C3BFF' },
+  { id: 'yellow', main: '#FFCE55', dot: '#7165FF' },
+  { id: 'pink', main: '#F5ADBF', dot: '#4269EF' },
+  { id: 'teal', main: '#006C63', dot: '#FF756B' },
+  { id: 'red', main: '#E2554A', dot: '#4269EF' },
+  { id: 'orange', main: '#F39A37', dot: '#4C3BFF' },
+  { id: 'lavender', main: '#A56BF5', dot: '#D5FF63' },
+  { id: 'magenta', main: '#E62790', dot: '#67D5B9' },
+  { id: 'cream', main: '#E6D9A8', dot: '#7165FF' },
+  { id: 'aqua', main: '#80E6D1', dot: '#4C3BFF' },
+  { id: 'lime', main: '#62CA44', dot: '#7165FF' }
 ] as const
 export type AgentColor = typeof COLOR_PAIRS[number]['id']
 export type AgentAppearance = { shape: AgentShape; color: AgentColor; texture: AgentTexture }
