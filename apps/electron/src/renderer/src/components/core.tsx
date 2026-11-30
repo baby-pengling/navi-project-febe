@@ -126,16 +126,10 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
   const material = texture ?? currentTexture
   const letter = displayShape
   const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
-  const shapeIndex = letter.charCodeAt(0) - 65
-  const top = 21 - (shapeIndex % 4) * 2
-  const bottom = 85 + (shapeIndex % 3) * 2
-  const left = 18 + (shapeIndex % 3)
-  const right = 99 - (shapeIndex % 3)
-  const bodyPath = `M${left + 12} ${top + 4}C${left + 24} ${top - 5} ${right - 22} ${top - 5} ${right - 10} ${top + 4}C${right + 5} ${top + 13} ${right + 5} ${bottom - 14} ${right - 9} ${bottom - 4}C${right - 24} ${bottom + 5} ${left + 25} ${bottom + 5} ${left + 10} ${bottom - 4}C${left - 5} ${bottom - 14} ${left - 5} ${top + 14} ${left + 12} ${top + 4}Z`
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
     <g className="navi-mascot-body">
       <text className="navi-shape-letter" {...letterProps}>{letter}</text>
-      <path className="navi-shape-letter" d={bodyPath} stroke="none" />
+      <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
     </g>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
