@@ -3,6 +3,7 @@ import { F, T, naviHex, wash } from '@/lib/theme'
 import { DEFAULT_APPEARANCE, SHAPES, TEXTURES, type AgentShape, type AgentTexture } from '@/lib/appearance'
 import { addDays, addMonths, format, isSameDay, startOfMonth, startOfWeek } from '@/lib/dates'
 import type { NaviCategory } from '@/data/types'
+import { FurMascot3D } from './FurMascot3D'
 
 // Port of DesignSystem/NaviComponents.swift.
 
@@ -68,6 +69,7 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
   })
   const [currentTexture, setCurrentTexture] = useState<AgentTexture>(() => TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+  const [, setAppearanceVersion] = useState(0)
   const requestedShape = shape ?? currentShape
   const [displayShape, setDisplayShape] = useState<AgentShape>(requestedShape)
   const [morphing, setMorphing] = useState(false)
@@ -86,10 +88,10 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
   }, [requestedShape])
 
   useEffect(() => {
-    if (shape && texture) return
     const update = () => {
       if (!shape) setCurrentShape(SHAPES.find((item) => item === document.documentElement.dataset.naviShape) ?? DEFAULT_APPEARANCE.shape)
       if (!texture) setCurrentTexture(TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+      setAppearanceVersion((version) => version + 1)
     }
     document.documentElement.addEventListener('navi-appearance-change', update)
     return () => document.documentElement.removeEventListener('navi-appearance-change', update)
@@ -130,6 +132,13 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
 
   const material = texture ?? currentTexture
   const letter = displayShape
+  if (material === 'fluffy') {
+    const rootStyle = getComputedStyle(document.documentElement)
+    const primaryColor = main?.startsWith('#') ? main : rootStyle.getPropertyValue('--navi-mascot-main').trim() || '#7165FF'
+    const secondaryColor = dot?.startsWith('#') ? dot : rootStyle.getPropertyValue('--navi-dot').trim() || '#D5FF63'
+    const shapeIndex = letter.charCodeAt(0) - 65
+    return <FurMascot3D width={width} height={width * 100 / 120} shape={shapeIndex % 3 === 0 ? 'blob' : shapeIndex % 3 === 1 ? 'round' : 'tall'} primaryColor={primaryColor} secondaryColor={secondaryColor} />
+  }
   const narrowLetterPath = NARROW_LETTER_PATHS[letter]
   const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
@@ -140,15 +149,6 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
           <ellipse cx="58" cy="51" rx="37" ry="23" fill="white" />
         </>}
       </mask>
-      <filter id={`${uid}-fur`} x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency=".08" numOctaves="3" seed="7" result="fur" />
-        <feDisplacementMap in="SourceGraphic" in2="fur" scale="5" xChannelSelector="R" yChannelSelector="G" />
-        <feGaussianBlur stdDeviation=".45" />
-      </filter>
-      <filter id={`${uid}-fur-grain`}>
-        <feTurbulence type="fractalNoise" baseFrequency=".23" numOctaves="3" seed="12" />
-        <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .8 -.25" />
-      </filter>
       <linearGradient id={`${uid}-metal`} x1="0" y1="0" x2=".9" y2="1">
         <stop offset="0" stopColor="white" stopOpacity=".62" />
         <stop offset=".18" stopColor="white" stopOpacity=".04" />
@@ -163,13 +163,12 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
         <stop offset="1" stopColor="black" stopOpacity=".25" />
       </radialGradient>
     </defs>
-    <g className="navi-mascot-body" style={{ filter: material === 'fluffy' ? `url(#${uid}-fur)` : undefined }}>
+    <g className="navi-mascot-body">
       {narrowLetterPath ? <path d={narrowLetterPath} fill="var(--mascot-main)" /> : <>
         <text className="navi-shape-letter" {...letterProps}>{letter}</text>
         <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
       </>}
     </g>
-    {material === 'fluffy' && <rect x="0" y="0" width="110" height="100" fill="white" opacity=".15" filter={`url(#${uid}-fur-grain)`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
     {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
     {material === 'balloon' && <ellipse cx="39" cy="31" rx="12" ry="4" fill="white" opacity=".4" transform="rotate(-20 39 31)" mask={`url(#${uid}-body)`} pointerEvents="none" />}
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>

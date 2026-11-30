@@ -14,7 +14,7 @@ export function AppearancePicker({ value, onChange }: { value: AgentAppearance; 
     <VStack spacing={8}>
       <span style={{ ...F.title(14), color: T.ink }}>모양 선택</span>
       <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-        {SHAPES.map((shape) => <button key={shape} type="button" aria-label={`${shape} 모양`} aria-pressed={value.shape === shape} onClick={() => onChange({ ...value, shape })} style={{ minWidth: 0, padding: '7px 2px', borderRadius: 10, border: `2px solid ${value.shape === shape ? pair.main : T.border}`, background: value.shape === shape ? T.cardWhite : T.itemBackground, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}><NaviMascot width={42} shape={shape} texture={value.texture} main={pair.main} dot={pair.dot} /><span style={{ ...F.body(10, 'bold'), color: T.grayText }}>{shape}</span></button>)}
+        {SHAPES.map((shape) => <button key={shape} type="button" aria-label={`${shape} 모양`} aria-pressed={value.shape === shape} onClick={() => onChange({ ...value, shape })} style={{ minWidth: 0, padding: '7px 2px', borderRadius: 10, border: `2px solid ${value.shape === shape ? pair.main : T.border}`, background: value.shape === shape ? T.cardWhite : T.itemBackground, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}><NaviMascot width={42} shape={shape} texture="basic" main={pair.main} dot={pair.dot} /><span style={{ ...F.body(10, 'bold'), color: T.grayText }}>{shape}</span></button>)}
       </div>
     </VStack>
     <VStack spacing={8}>
