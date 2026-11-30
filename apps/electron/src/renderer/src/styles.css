@@ -1,7 +1,9 @@
 @import './fonts/fonts.css';
 
 .navi-shape-letter { fill: var(--mascot-main); stroke: var(--mascot-main); }
-.navi-texture-glow .navi-shape-letter { filter: drop-shadow(0 0 8px var(--mascot-main)) drop-shadow(0 0 4px var(--mascot-main)); }
+.navi-texture-glow .navi-mascot-body { filter: drop-shadow(0 0 8px var(--mascot-main)) drop-shadow(0 0 4px var(--mascot-main)); }
+.navi-texture-metal .navi-mascot-body { filter: drop-shadow(2px 3px 2px rgb(0 0 0 / .25)); }
+.navi-texture-balloon .navi-mascot-body { filter: drop-shadow(1px 3px 2px rgb(0 0 0 / .16)); }
 
 .navi-mascot.shape-current { animation: navi-idle 3.2s ease-in-out infinite; }
 .navi-mascot.navi-morphing { animation: navi-morph .46s ease-in-out both; }

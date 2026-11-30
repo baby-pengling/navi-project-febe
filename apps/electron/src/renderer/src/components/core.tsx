@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { F, T, naviHex, wash } from '@/lib/theme'
 import { DEFAULT_APPEARANCE, SHAPES, TEXTURES, type AgentShape, type AgentTexture } from '@/lib/appearance'
 import { addDays, addMonths, format, isSameDay, startOfMonth, startOfWeek } from '@/lib/dates'
@@ -58,6 +58,7 @@ export function NaviLogoMark({ width }: { width: number }) {
 export function NaviMascot({ width, shape, texture, main, dot }: { width: number; shape?: AgentShape; texture?: AgentTexture; main?: string; dot?: string }) {
   const mascotRef = useRef<SVGSVGElement>(null)
   const eyesRef = useRef<SVGGElement>(null)
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [currentShape, setCurrentShape] = useState<AgentShape>(() => {
     const stored = document.documentElement.dataset.naviShape
     return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
@@ -127,10 +128,41 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
   const letter = displayShape
   const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
-    <g className="navi-mascot-body">
+    <defs>
+      <mask id={`${uid}-body`} maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="100">
+        <text {...letterProps} fill="white" stroke="white">{letter}</text>
+        <ellipse cx="58" cy="51" rx="37" ry="23" fill="white" />
+      </mask>
+      <filter id={`${uid}-fur`} x="-20%" y="-20%" width="140%" height="140%">
+        <feTurbulence type="fractalNoise" baseFrequency=".08" numOctaves="3" seed="7" result="fur" />
+        <feDisplacementMap in="SourceGraphic" in2="fur" scale="5" xChannelSelector="R" yChannelSelector="G" />
+        <feGaussianBlur stdDeviation=".45" />
+      </filter>
+      <filter id={`${uid}-fur-grain`}>
+        <feTurbulence type="fractalNoise" baseFrequency=".23" numOctaves="3" seed="12" />
+        <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .8 -.25" />
+      </filter>
+      <linearGradient id={`${uid}-metal`} x1="0" y1="0" x2=".9" y2="1">
+        <stop offset="0" stopColor="white" stopOpacity=".62" />
+        <stop offset=".18" stopColor="white" stopOpacity=".04" />
+        <stop offset=".4" stopColor="black" stopOpacity=".23" />
+        <stop offset=".68" stopColor="white" stopOpacity=".36" />
+        <stop offset="1" stopColor="black" stopOpacity=".3" />
+      </linearGradient>
+      <radialGradient id={`${uid}-balloon`} cx=".28" cy=".18" r=".9">
+        <stop offset="0" stopColor="white" stopOpacity=".78" />
+        <stop offset=".28" stopColor="white" stopOpacity=".16" />
+        <stop offset=".8" stopColor="black" stopOpacity=".05" />
+        <stop offset="1" stopColor="black" stopOpacity=".25" />
+      </radialGradient>
+    </defs>
+    <g className="navi-mascot-body" style={{ filter: material === 'fluffy' ? `url(#${uid}-fur)` : undefined }}>
       <text className="navi-shape-letter" {...letterProps}>{letter}</text>
       <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
     </g>
+    {material === 'fluffy' && <rect x="0" y="0" width="110" height="100" fill="white" opacity=".15" filter={`url(#${uid}-fur-grain)`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
+    {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
+    {material === 'balloon' && <ellipse cx="39" cy="31" rx="12" ry="4" fill="white" opacity=".4" transform="rotate(-20 39 31)" mask={`url(#${uid}-body)`} pointerEvents="none" />}
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
       <circle cx="41" cy="47" r="6" fill="#19191C"/><circle cx="71" cy="47" r="6" fill="#19191C"/>
