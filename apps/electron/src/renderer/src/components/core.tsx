@@ -126,7 +126,7 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
 
   const material = texture ?? currentTexture
   const letter = displayShape
-  const letterProps = { x: 58, y: 80, textAnchor: 'middle' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 78, fontWeight: 900, strokeWidth: 12, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
+  const letterProps = { x: 58, y: 76, textAnchor: 'middle' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 70, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   const gradient = ['jelly', 'ice', 'gem', 'metal', 'balloon'].includes(material)
   const pattern = ['fluffy', 'clay', 'icecream', 'knit', 'donut'].includes(material)
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
@@ -140,6 +140,7 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     </defs>
     <g className="navi-mascot-body">
       <text className="navi-shape-letter" {...letterProps}>{letter}</text>
+      <path className="navi-shape-letter" d="M25 28C35 17 80 16 92 28C103 40 103 68 92 79C79 91 35 90 24 78C15 67 16 42 25 28Z" stroke="none" />
       {(gradient || pattern) && <text className="navi-shape-overlay" {...letterProps} style={{ fill: gradient ? `url(#${uid}-shine)` : `url(#${uid}-texture)`, stroke: 'none' }}>{letter}</text>}
     </g>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
