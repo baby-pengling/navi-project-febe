@@ -261,7 +261,7 @@ function hexToHsv(hex: string): [number, number, number] {
 
 /// Figma "자유 색상 피커": saturation/brightness square, hue bar, HEX field, 취소 / 적용.
 /// Calls `onFinish(null)` on cancel.
-function NaviColorPicker({ initialHex, onPreview, onFinish }: { initialHex: string; onPreview: (hex: string) => void; onFinish: (hex: string | null) => void }) {
+export function NaviColorPicker({ initialHex, onPreview, onFinish }: { initialHex: string; onPreview: (hex: string) => void; onFinish: (hex: string | null) => void }) {
   const [[hue, saturation, brightness], setHSV] = useState<[number, number, number]>(() => hexToHsv(naviHex(initialHex)))
   const [hexText, setHexText] = useState(naviHex(initialHex).toUpperCase())
   const current = hsvToHex(hue, saturation, brightness)

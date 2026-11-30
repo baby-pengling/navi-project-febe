@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { F, T } from '@/lib/theme'
 import { addDays, addMonths, format, isSameDay, isToday, isTomorrow, startOfMonth, startOfWeek } from '@/lib/dates'
-import type { DashboardTodo, NaviCategory, PrepSuggestion } from '@/data/types'
+import { doneLast, type DashboardTodo, type NaviCategory, type PrepSuggestion } from '@/data/types'
 import type { TodoTabModel } from '@/models/todo'
 import {
   HStack,
@@ -99,7 +99,7 @@ export function TodoDetailPanel({ model, todo }: { model: TodoTabModel; todo: Da
           )}
         </HStack>
         <VStack spacing={3} className="scroll" style={{ padding: '0 5px', minHeight: 0 }}>
-          {todo.subtasks.map((subtask) => {
+          {doneLast(todo.subtasks).map((subtask) => {
             const drop = dropTarget?.id === subtask.id ? dropTarget.position : undefined
             return (
               <button

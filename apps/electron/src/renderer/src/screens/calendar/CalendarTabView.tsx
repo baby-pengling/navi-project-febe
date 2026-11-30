@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { F, T, naviHex, wash } from '@/lib/theme'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { F, T, isLightColor, naviHex, shade, wash } from '@/lib/theme'
 import { format } from '@/lib/dates'
 import { useModel } from '@/lib/observable'
 import type { PrepCriteria } from '@/data/edge'
+import { doneLast, type CalendarSource, type DashboardEvent, type NaviCategory } from '@/data/types'
 import type { CalendarMode, CalendarTabModel } from '@/models/calendar'
 import {
   HStack,
@@ -16,9 +17,11 @@ import {
   NaviSegmentTabs,
   NaviTabHeader,
   Spacer,
-  VStack
+  VStack,
+  useDismiss
 } from '@/components/core'
-import { DayTimeline, ErrorText, NaviCheckbox, NewEventPanel, TodoItemRow, dashboardMeta } from '@/components/shared'
+import { NaviColorPicker } from '@/screens/Dialogs'
+import { DayTimeline, ErrorText, eventTint, NaviCheckbox, NewEventPanel, TodoItemRow, dashboardMeta } from '@/components/shared'
 import { PrepAddedPanel, PrepDetailPanel, SuggestionCard } from '@/components/todoPanels'
 import { NaviAssistantPrompt } from '@/components/AssistantPrompt'
 import { WidgetColumns, WidgetLayoutButton, useWidgetLayout } from '@/components/WidgetLayout'
@@ -37,9 +40,11 @@ function Pane({ children, spacing = 10, style }: { children: ReactNode; spacing?
 }
 
 /// Figma "09 일정 (주)" and "09 일정 (월)".
-export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
+export function CalendarTabView({ model, onAddCategory, onEditCategory, onStartPrep }: {
   model: CalendarTabModel
   onAddCategory: () => void
+  /** Opens "카테고리 편집" (name and color) for a calendar category. */
+  onEditCategory: (category: NaviCategory) => void
   /** Opens the "이번 주 준비를 정리하고 있어요" dialog. */
   onStartPrep: () => void
 }) {
@@ -71,7 +76,7 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
   const rightPanel = (() => {
     switch (panel.kind) {
       case 'overview':
-        return <CalendarOverviewPanels model={model} onAddCategory={onAddCategory} />
+        return <CalendarOverviewPanels model={model} onAddCategory={onAddCategory} onEditCategory={onEditCategory} />
       case 'newEvent':
         return (
           <NewEventPanel categories={categories} initialDraft={model.makeEventDraft()} onCancel={overview} onSave={(draft) => model.addEvent(draft)} />
@@ -98,6 +103,8 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
             <DayTimeline
               day={model.selectedDay}
               events={model.eventsOn(model.selectedDay)}
+              isCompact
+              showsLocation={false}
               onSelect={(e) => model.set('panel', { kind: 'eventDetail', id: e.id })}
             />
           </Pane>
@@ -125,8 +132,8 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
   })()
 
   const rightColumn = () => (
-    <VStack spacing={10} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-      <VStack spacing={10} style={{ flex: 1, minHeight: 0 }}>
+    <VStack spacing={8} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <VStack spacing={8} style={{ flex: 1, minHeight: 0 }}>
         {rightPanel}
       </VStack>
       <NaviAssistantPrompt prompt="빈 시간에 할 일을 배치해 줘" />
@@ -160,8 +167,8 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
       </HStack>
 
       {model.mode === 'week' ? (
-        <VStack spacing={10} style={{ flex: 1, minHeight: 0 }}>
-          <HStack spacing={4}>
+        <VStack spacing={8} style={{ flex: 1, minHeight: 0 }}>
+          <HStack spacing={8}>
             {model.weekDays.map((day) => {
               const isSelected = model.isSelected(day)
               return (
@@ -242,10 +249,13 @@ function MonthCalendarGrid({ model }: { model: CalendarTabModel }) {
             const isToday = model.isToday(day)
             const inMonth = model.isInSelectedMonth(day)
             const events = model.eventsOn(day)
+            const isSelectedCell = model.isSelected(day) && model.panel.kind === 'dayDetail'
             return (
               <button
                 key={day.getTime()}
                 type="button"
+                className="calendar-cell"
+                aria-current={isSelectedCell ? 'date' : undefined}
                 aria-label={`${format(day, 'M월 d일')}, 일정 ${events.length}개`}
                 onClick={() => model.select(day)}
                 style={{
@@ -256,7 +266,9 @@ function MonthCalendarGrid({ model }: { model: CalendarTabModel }) {
                   minWidth: 0,
                   overflow: 'hidden',
                   borderLeft: index > 0 ? line : undefined,
-                  background: model.isSelected(day) && model.panel.kind === 'dayDetail' ? T.selectedCell : T.cardWhite
+                  background: isSelectedCell ? T.selectedCell : T.cardWhite,
+                  // Inset ring so the selected day stands out from hover without shifting grid lines.
+                  boxShadow: isSelectedCell ? `inset 0 0 0 1px ${T.purple}` : undefined
                 }}
               >
                 <span
@@ -275,28 +287,7 @@ function MonthCalendarGrid({ model }: { model: CalendarTabModel }) {
                 >
                   {day.getDate()}
                 </span>
-                {events.slice(0, 3).map((event) => {
-                  const tint = event.category ? naviHex(event.category.color) : T.purple
-                  return (
-                    <span
-                      key={event.id}
-                      className="truncate"
-                      style={{
-                        ...F.body(10, 'bold'),
-                        color: tint,
-                        background: wash(tint, 0.14),
-                        borderRadius: 3,
-                        padding: '0 4px',
-                        height: 20,
-                        lineHeight: '20px',
-                        width: '100%',
-                        flexShrink: 0
-                      }}
-                    >
-                      {event.title}
-                    </span>
-                  )
-                })}
+                {events.slice(0, 3).map((event) => <MonthEventChip key={event.id} event={event} />)}
                 {events.length > 3 && <span style={{ ...F.body(9), color: T.grayText }}>+{events.length - 3}</span>}
               </button>
             )
@@ -307,9 +298,39 @@ function MonthCalendarGrid({ model }: { model: CalendarTabModel }) {
   )
 }
 
+/// "오후 5:30" / "오후 7시" — Google Calendar's short time label.
+function shortTime(date: Date) {
+  const h = date.getHours()
+  const m = date.getMinutes()
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  return `${h < 12 ? '오전' : '오후'} ${hour12}${m === 0 ? '시' : `:${String(m).padStart(2, '0')}`}`
+}
+
+/// Month-grid event, Google style: all-day events are filled bars; timed events are a colored
+/// dot followed by the start time and title on the plain cell background.
+function MonthEventChip({ event }: { event: DashboardEvent }) {
+  const tint = eventTint(event)
+  const base: React.CSSProperties = { height: 20, lineHeight: '20px', width: '100%', flexShrink: 0, minWidth: 0 }
+  if (event.isAllDay) {
+    return (
+      <span className="truncate" style={{ ...base, ...F.body(10, 'bold'), color: isLightColor(tint) ? shade(tint, 0.7) : T.ink, background: isLightColor(tint) ? tint : wash(tint, 0.32), borderRadius: 4, padding: '0 6px' }}>
+        {event.title}
+      </span>
+    )
+  }
+  return (
+    <span style={{ ...base, display: 'flex', alignItems: 'center', gap: 5, padding: '0 2px' }}>
+      <span style={{ width: 6, height: 6, borderRadius: '50%', background: tint, flexShrink: 0 }} />
+      <span className="truncate" style={{ ...F.body(10, 'medium'), color: T.primaryText, minWidth: 0 }}>
+        <span style={{ color: T.grayText }}>{shortTime(event.startAt)}</span> {event.title}
+      </span>
+    </span>
+  )
+}
+
 // MARK: - Overview panels
 
-function CalendarOverviewPanels({ model, onAddCategory }: { model: CalendarTabModel; onAddCategory: () => void }) {
+function CalendarOverviewPanels({ model, onAddCategory, onEditCategory }: { model: CalendarTabModel; onAddCategory: () => void; onEditCategory: (category: NaviCategory) => void }) {
   return (
     <>
       <Pane>
@@ -318,7 +339,7 @@ function CalendarOverviewPanels({ model, onAddCategory }: { model: CalendarTabMo
           {model.calendarTodos.length === 0 && (
             <span style={{ ...F.body(12), color: T.grayText }}>일정에서 만든 할 일이 아직 없어요. "이번 주 미리 준비"로 추천을 받아 보세요.</span>
           )}
-          {model.calendarTodos.map((todo) => (
+          {doneLast(model.calendarTodos).map((todo) => (
             <TodoItemRow
               key={todo.id}
               todo={todo}
@@ -330,32 +351,198 @@ function CalendarOverviewPanels({ model, onAddCategory }: { model: CalendarTabMo
           ))}
         </VStack>
       </Pane>
-      <Pane spacing={15}>
+      <CalendarColorsPane model={model} />
+      {/* Same density as "내 캘린더": a side list, not the column's main card. */}
+      <Pane spacing={12} style={{ flex: 'none', maxHeight: '40%' }}>
         <HStack>
           <span style={{ ...F.heading(18), color: T.ink }}>카테고리</span>
           <Spacer />
-          <NaviPillButton title="추가" icon="IconPlus" onClick={onAddCategory} />
+          <NaviPillButton title="추가" icon="IconPlus" size="compact" onClick={onAddCategory} />
         </HStack>
-        <VStack spacing={10} className="scroll" style={{ padding: '0 10px', minHeight: 0 }}>
+        <VStack spacing={6} className="scroll" style={{ minHeight: 0 }}>
           {model.categories.length === 0 && <span style={{ ...F.body(12), color: T.grayText }}>카테고리를 추가해 일정을 나눠 보세요.</span>}
           {model.categories.map((item) => (
-            <button
-              key={item.category.id}
-              type="button"
-              aria-label={`${item.category.name} 표시`}
-              aria-pressed={item.isVisible}
-              onClick={() => model.toggleVisibility(item.category.id)}
-              style={{ display: 'flex', alignItems: 'center', width: '100%' }}
-            >
-              <NaviCategoryTag category={item.category} fontSize={11} />
-              <Spacer />
-              <NaviCheckbox isChecked={item.isVisible} />
-            </button>
+            <HStack key={item.category.id} spacing={8}>
+              <button
+                type="button"
+                title="눌러서 이름·색상 바꾸기"
+                onClick={() => onEditCategory(item.category)}
+                className="category-row"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, padding: '2px 6px', margin: '0 0 0 -6px', borderRadius: 6 }}
+              >
+                <NaviCategoryTag category={item.category} fontSize={10} />
+                <Spacer />
+                <span style={{ ...F.body(10, 'medium'), color: T.graySecondary }}>편집</span>
+              </button>
+              <button
+                type="button"
+                role="checkbox"
+                aria-label={`${item.category.name} 표시`}
+                aria-checked={item.isVisible}
+                onClick={() => model.toggleVisibility(item.category.id)}
+                style={{ display: 'flex', alignItems: 'center', padding: 4, marginRight: -4, flexShrink: 0 }}
+              >
+                <NaviCheckbox isChecked={item.isVisible} />
+              </button>
+            </HStack>
           ))}
         </VStack>
         {model.errorMessage && <ErrorText>{model.errorMessage}</ErrorText>}
       </Pane>
     </>
+  )
+}
+
+/// "내 캘린더": the checked Google calendars in Google's colors. Picking a color here only
+/// changes how Navi shows that calendar; Google Calendar is untouched.
+function CalendarColorsPane({ model }: { model: CalendarTabModel }) {
+  if (model.calendars.length === 0 && !model.calendarsNeedReconnect) return null
+  return (
+    <Pane spacing={12} style={{ flex: 'none', maxHeight: '40%' }}>
+      <span style={{ ...F.heading(18), color: T.ink }}>내 캘린더</span>
+      {model.calendarsNeedReconnect && (
+        <span style={{ ...F.body(11), color: T.grayText }}>
+          구글 캘린더 색을 가져오려면 설정에서 Google을 다시 연결해 주세요.
+        </span>
+      )}
+      <VStack spacing={8} className="scroll" style={{ minHeight: 0 }}>
+        {model.calendars.map((calendar) => (
+          <CalendarRow
+            key={calendar.id}
+            calendar={calendar}
+            onToggle={() => model.toggleCalendar(calendar.id)}
+            onColor={(color) => model.setCalendarColor(calendar.id, color)}
+          />
+        ))}
+      </VStack>
+    </Pane>
+  )
+}
+
+/// One "내 캘린더" row, like Google's sidebar: a checkbox in the calendar's color shows or hides
+/// it, and "색상" opens a picker for a Navi-only color.
+function CalendarRow({ calendar, onToggle, onColor }: {
+  calendar: CalendarSource
+  onToggle: () => void
+  onColor: (color: string | null) => void
+}) {
+  const [isOpen, setOpen] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+  const ref = useDismiss(isOpen, () => { setPreview(null); setOpen(false) })
+  const anchorRef = useRef<HTMLButtonElement>(null)
+  const color = naviHex(preview ?? calendar.color ?? '#7165FF')
+  // Google names the primary calendar after the account's email; show it as the default calendar.
+  const title = calendar.isPrimary ? '기본 캘린더' : calendar.name
+  const subtitle = calendar.isPrimary && calendar.name !== title ? calendar.name : undefined
+  return (
+    <HStack spacing={10} style={{ minHeight: 24 }}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={calendar.isVisible}
+        aria-label={`${title} 표시`}
+        onClick={onToggle}
+        style={{
+          width: 18,
+          height: 18,
+          borderRadius: 4,
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: calendar.isVisible ? color : 'transparent',
+          border: `2px solid ${color}`
+        }}
+      >
+        {calendar.isVisible && (
+          <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden>
+            <path d="M1 4l2.6 2.6L9 1.2" fill="none" stroke={isLightColor(color) ? shade(color, 0.65) : '#fff'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </button>
+      <VStack spacing={0} style={{ flex: 1, minWidth: 0 }}>
+        <span className="truncate" style={{ ...F.body(12, 'medium'), color: calendar.isVisible ? T.ink : T.grayText }} title={calendar.name}>
+          {title}
+        </span>
+        {subtitle && <span className="truncate" style={{ ...F.body(10), color: T.grayText }}>{subtitle}</span>}
+      </VStack>
+      <div ref={ref} style={{ flexShrink: 0 }}>
+        <HStack spacing={8}>
+          {calendar.isOverridden && (
+            <button
+              type="button"
+              className="navi-link-button"
+              onClick={() => onColor(null)}
+              title={calendar.googleColor ? `구글 색(${calendar.googleColor})으로 되돌리기` : '구글 색으로 되돌리기'}
+              style={{ ...F.body(10, 'medium'), color: T.grayText }}
+            >
+              되돌리기
+            </button>
+          )}
+          <button
+            ref={anchorRef}
+            type="button"
+            className="navi-link-button"
+            aria-label={`${title} 색상 바꾸기`}
+            onClick={() => { setPreview(null); setOpen((v) => !v) }}
+            style={{ ...F.body(10, 'medium'), color: T.grayText }}
+          >
+            색상
+          </button>
+        </HStack>
+        {isOpen && (
+          <FixedPopover anchor={anchorRef}>
+            <NaviColorPicker
+              initialHex={calendar.color ?? '#7165FF'}
+              onPreview={setPreview}
+              onFinish={(picked) => {
+                setPreview(null)
+                setOpen(false)
+                if (picked && picked.toUpperCase() !== calendar.color?.toUpperCase()) onColor(picked.toUpperCase())
+              }}
+            />
+          </FixedPopover>
+        )}
+      </div>
+    </HStack>
+  )
+}
+
+/// A popover pinned to the viewport next to `anchor`, so scrolling or clipped panes never cut it
+/// off. Opens below the anchor, or above it when there isn't room. Stays in the anchor's DOM
+/// subtree, so `useDismiss` still sees clicks inside it.
+function FixedPopover({ anchor, children }: { anchor: React.RefObject<HTMLElement | null>; children: ReactNode }) {
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current?.getBoundingClientRect()
+      const p = popoverRef.current
+      if (!a || !p) return
+      const gap = 6
+      const margin = 8
+      const { offsetWidth: w, offsetHeight: h } = p
+      const below = a.bottom + gap
+      const top = below + h + margin <= window.innerHeight ? below : Math.max(margin, a.top - gap - h)
+      const left = Math.min(Math.max(margin, a.right - w), window.innerWidth - w - margin)
+      setPosition({ top, left })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [anchor])
+  return (
+    <div
+      ref={popoverRef}
+      className="popover fade-in"
+      style={{ position: 'fixed', zIndex: 200, top: position?.top ?? 0, left: position?.left ?? 0, visibility: position ? 'visible' : 'hidden' }}
+    >
+      {children}
+    </div>
   )
 }
 

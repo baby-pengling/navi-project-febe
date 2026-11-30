@@ -60,6 +60,12 @@ https://www.googleapis.com/auth/gmail.readonly
 https://www.googleapis.com/auth/calendar.readonly
 ```
 
+캘린더 목록·색상("내 캘린더")을 읽으려면 다음 scope도 동의 화면에 추가합니다. 없으면 기본 캘린더만, 구글 색 없이 동작합니다.
+
+```text
+https://www.googleapis.com/auth/calendar.calendarlist.readonly
+```
+
 ## 4. 실제 검증 순서
 
 1. 새 이메일로 회원가입

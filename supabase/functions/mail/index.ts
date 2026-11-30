@@ -13,7 +13,10 @@
 //   POST  /mail/classify                → {labels, topics, remaining}   (Claude, new inbox mail only)
 //   GET   /mail/topics                  → {topics}
 //   PATCH /mail/topics/:id {name?, hidden?} → 204
+//   DELETE /mail/topics/:id             → 204   (mail stays, out of any topic)
 //   PATCH /mail/messages/:id/topic {topic_id|null} → 204
+//   Each topic is mirrored as a Gmail label of the same name (gmail_labels.ts), kept in step with
+//   renames, hiding, and moves.
 
 import { decodeBase64Url } from "jsr:@std/encoding@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -23,14 +26,19 @@ import { createDraft, type Draft, type DraftInput, mimeMessage, validDraft } fro
 import { addDays, dayIn, isDay, startOfDay, userTimezone } from "../_shared/time.ts";
 import { structured } from "../_shared/llm.ts";
 import { MAIL_SUMMARY_SYSTEM, SUMMARY_TOOL, SUMMARY_VERSION } from "../_shared/prompts.ts";
-import { classifyPending, listTopics, setMessageTopic, updateTopic, withLabels } from "./organize.ts";
+import { classifyPending, deleteTopic, listTopics, setMessageTopic, updateTopic, withLabels } from "./organize.ts";
+import { syncMessageLabels, topicLabelIds } from "./gmail_labels.ts";
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const PAGE_SIZE = 30;
 const BODY_LIMIT = 20_000;
 /// Bumped when body decoding changes; cached rows from an older decoder are fetched again.
 /// 2: UTF-8 first, then the declared charset (fixes UTF-8 mail labeled euc-kr).
-const DECODER_VERSION = 2;
+/// 3: HTML source whitespace collapsed and block edges counted once (no doubled line gaps).
+/// 4: quoted mail keeps its <blockquote> depth as ">" prefixes.
+const DECODER_VERSION = 4;
 
 /// What the cache keeps per message (`mail_messages_cache.payload`).
 interface CachedMail {
@@ -94,11 +102,21 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
   }
 
   if (method === "GET" && match(route, "topics")) {
+    // The app loads topics on every mail load but calls classify only when it sees unsorted
+    // mail, so Gmail labels catch up here too, after the response.
+    const sync = syncMessageLabels(admin, user.id);
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(sync);
+    else await sync;
     return json({ topics: await listTopics(admin, user.id) });
   }
 
   if (method === "PATCH" && (params = match(route, "topics/:id"))) {
     await updateTopic(admin, user.id, params.id, await body<{ name?: unknown; hidden?: unknown }>());
+    return empty(204);
+  }
+
+  if (method === "DELETE" && (params = match(route, "topics/:id"))) {
+    await deleteTopic(admin, user.id, params.id);
     return empty(204);
   }
 
@@ -173,9 +191,13 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
 
   if (method === "GET" && match(route, "labels")) {
     const google = await googleFor(admin, user.id);
-    const response = await google.get<{ labels?: { id: string; name: string; type: string }[] }>(`${GMAIL}/labels`);
+    const [response, topicLabels] = await Promise.all([
+      google.get<{ labels?: { id: string; name: string; type: string }[] }>(`${GMAIL}/labels`),
+      topicLabelIds(admin, user.id),
+    ]);
     const labels = (response.labels ?? [])
-      .filter((label) => label.type === "user")
+      // Labels linked to topics are shown as topics, not as Gmail categories.
+      .filter((label) => label.type === "user" && !topicLabels.has(label.id))
       .map(({ id, name }) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, "ko"));
     return json({ labels });
@@ -490,21 +512,55 @@ function decodeText(part: GmailPart): string {
   }
 }
 
+/// Markers while converting (private-use chars that never appear in mail text): a block edge,
+/// and entering / leaving a <blockquote>.
+const BLOCK = "\uE000";
+const QUOTE_IN = "\uE001";
+const QUOTE_OUT = "\uE002";
+
+/// HTML mail as readable text with the line breaks a browser would show. Source whitespace
+/// (Gmail puts "\r\n" between tags) is collapsed like HTML does; block edges (div, p, li…)
+/// become one line break, each <br> adds one, and a paragraph with a normal margin starts
+/// after a blank line. At most one blank line in a row. Lines inside quoted mail start with one
+/// ">" per <blockquote> level, so the app can indent each earlier message.
 function htmlToText(html: string): string {
-  return decodeEntities(
+  const text = decodeEntities(
     html
-      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
+      .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
       .replace(/<!--([\s\S]*?)-->/g, "")
+      .replace(/\s+/g, " ")
       .replace(/<a\b[^>]*href=["'](https?:[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href, label) => {
         const text = label.replace(/<[^>]+>/g, "").trim();
         return text ? `[${/^https?:\/\//i.test(text) ? "링크 열기" : text}](${href})` : "";
       })
-      .replace(/<li\b[^>]*>/gi, "\n- ")
-      .replace(/<h[1-6]\b[^>]*>/gi, "\n# ")
+      .replace(/<li\b[^>]*>/gi, `${BLOCK}- `)
+      .replace(/<h[1-6]\b[^>]*>/gi, `\n${BLOCK}# `)
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|li|tr|h\d)>/gi, "\n")
+      // Gmail's "<p style="margin:0px">" lines sit back to back; other paragraphs get a gap.
+      .replace(/<p\b([^>]*)>/gi, (_match, attrs) => /margin\s*:\s*0(px)?\s*(;|["'])/i.test(attrs) ? BLOCK : `\n${BLOCK}`)
+      .replace(/<blockquote\b[^>]*>/gi, `${BLOCK}${QUOTE_IN}`)
+      .replace(/<\/blockquote>/gi, `${BLOCK}${QUOTE_OUT}`)
+      .replace(/<\/?(p|div|li|ul|ol|tr|table|section|article|header|footer|h[1-6])\b[^>]*>/gi, BLOCK)
+      .replace(/<\/t[dh]>/gi, " ")
       .replace(/<[^>]+>/g, ""),
-  ).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  );
+  const lines = text
+    // Each run of block edges and breaks: one line break for the edges, plus one per <br>.
+    // Quote markers in the run apply to the line after it.
+    .replace(/[ \t]*[\uE000-\uE002\n](?:[ \t]*[\uE000-\uE002\n])*[ \t]*/g, (run) => {
+      const breaks = (run.match(/\n/g) ?? []).length + (run.includes(BLOCK) ? 1 : 0);
+      return "\n".repeat(Math.min(2, breaks)) + run.replace(/[^\uE001\uE002]/g, "");
+    })
+    .replace(/[ \t]{2,}/g, " ")
+    .split("\n");
+  // Prefix each line with its quote depth (blank lines too, so a quote stays one block).
+  let depth = 0;
+  const out = lines.map((line) => {
+    for (const mark of line.match(/[\uE001\uE002]/g) ?? []) depth = Math.max(0, depth + (mark === QUOTE_IN ? 1 : -1));
+    const content = line.replace(/[\uE001\uE002]/g, "").trim();
+    return depth ? `${">".repeat(depth)}${content ? ` ${content}` : ""}` : content;
+  });
+  return out.join("\n").replace(/^(>*\n)+/, "").replace(/(\n>*)+$/, "").trim();
 }
 
 function decodeEntities(text: string): string {

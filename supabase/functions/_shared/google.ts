@@ -6,6 +6,9 @@ import { HttpError } from "./http.ts";
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+/// Optional: lets Navi read which calendars are checked and their colors. Older connections
+/// without it still work (primary calendar only, no Google colors).
+export const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 
 const accessTokens = new Map<string, { token: string; expiresAt: number }>();
 

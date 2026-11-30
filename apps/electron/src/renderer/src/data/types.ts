@@ -41,6 +41,32 @@ export interface DashboardTodo {
   day?: Date
 }
 
+/** Each subtask counts as one item; a todo without subtasks counts as one. */
+export function itemProgress(todos: DashboardTodo[]): SubtaskProgress {
+  let done = 0
+  let total = 0
+  for (const todo of todos) {
+    if (todo.subtasks.length > 0) {
+      done += todo.subtasks.filter((s) => s.isDone).length
+      total += todo.subtasks.length
+    } else {
+      done += todo.isDone ? 1 : 0
+      total += 1
+    }
+  }
+  return { done, total }
+}
+
+/** "25%", "12.5%": percent with at most one decimal. */
+export function percentText({ done, total }: SubtaskProgress): string {
+  return `${total === 0 ? 0 : Math.round((done / total) * 1000) / 10}%`
+}
+
+/** Keeps the given order but moves completed todos to the bottom. */
+export function doneLast<T extends { isDone: boolean }>(todos: T[]): T[] {
+  return [...todos.filter((t) => !t.isDone), ...todos.filter((t) => t.isDone)]
+}
+
 export interface DashboardMail {
   id: string
   sender: string
@@ -58,6 +84,24 @@ export interface DashboardEvent {
   isAllDay: boolean
   category?: NaviCategory
   location?: string
+  /** Google's color for it: the event's own, else its calendar's (Navi override, else Google's). */
+  color?: string
+  /** Navi id of its Google calendar (`CalendarSource.id`). */
+  calendarID?: string
+}
+
+/// A calendar from the user's Google Calendar list (`GET /calendar/calendars`).
+export interface CalendarSource {
+  id: string
+  name: string
+  /** Google Calendar's color for it; null when unknown. */
+  googleColor?: string
+  /** What Navi shows: the user's Navi-only override, else `googleColor`. */
+  color?: string
+  isOverridden: boolean
+  /** Navi-only show/hide ("내 캘린더" checkbox). */
+  isVisible: boolean
+  isPrimary: boolean
 }
 
 /// Figma "10 - 할 일 > 새 할 일 추가" form.
@@ -72,9 +116,11 @@ export interface NewTodoDraft {
 export interface NewEventDraft {
   title: string
   category?: NaviCategory
+  /** All-day: `startAt` is the first day's midnight, `endAt` the midnight after the last day. */
   startAt: Date
   endAt: Date
   location: string
+  isAllDay?: boolean
 }
 
 export const isTodoDraftValid = (draft: NewTodoDraft): boolean => draft.title.trim() !== ''

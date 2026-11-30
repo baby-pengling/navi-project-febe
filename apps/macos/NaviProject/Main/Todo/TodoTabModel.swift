@@ -99,9 +99,13 @@ final class TodoTabModel: ObservableObject {
 
     // MARK: - Loading
 
+    private var hasLoaded = false
+
+    /// Fetches todos and categories. Only the very first load shows the loading state;
+    /// later calls (revisiting the tab, after edits) refresh in the background.
     func load() async {
         guard let store else { return }
-        isLoading = true
+        if !hasLoaded { isLoading = true }
         defer { isLoading = false }
         do {
             async let todos = store.allTodos()
@@ -109,6 +113,7 @@ final class TodoTabModel: ObservableObject {
             self.todos = try await todos
             self.categories = try await categories
             errorMessage = nil
+            hasLoaded = true
         } catch {
             errorMessage = "할 일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
         }
@@ -119,10 +124,9 @@ final class TodoTabModel: ObservableObject {
     var openCount: Int { todos.filter { !$0.isDone }.count }
     var doneCount: Int { todos.filter(\.isDone).count }
 
-    /// "오늘의 흐름": today's todos done / total.
-    var todayProgress: (done: Int, total: Int) {
-        let today = todos.filter { group(of: $0) == .today }
-        return (today.filter(\.isDone).count, today.count)
+    /// "오늘의 흐름": each subtask counts as one item; a todo without subtasks counts as one.
+    var todayProgress: SubtaskProgress {
+        todos.filter { group(of: $0) == .today }.itemProgress
     }
 
     func count(in category: NaviCategory) -> Int {
@@ -139,7 +143,11 @@ final class TodoTabModel: ObservableObject {
         return filter.groups.compactMap { group in
             let items = visible
                 .filter { self.group(of: $0) == group }
-                .sorted { ($0.dueAt ?? .distantFuture, $0.orderIndex) < ($1.dueAt ?? .distantFuture, $1.orderIndex) }
+                .sorted {
+                    // Completed todos sink to the bottom of their group.
+                    if $0.isDone != $1.isDone { return !$0.isDone }
+                    return ($0.dueAt ?? .distantFuture, $0.orderIndex) < ($1.dueAt ?? .distantFuture, $1.orderIndex)
+                }
             return items.isEmpty ? nil : (group, items)
         }
     }

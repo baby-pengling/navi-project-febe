@@ -294,6 +294,25 @@ export class MailTabModel extends Observable {
     }
   }
 
+  /// Deletes a topic (and the Gmail label Navi made for it). Its mail stays in "전체", without a topic.
+  async deleteTopic(id: string): Promise<boolean> {
+    const topic = this.topic(id)
+    if (!topic) return false
+    try {
+      await this.services?.mail.deleteTopic(id)
+    } catch (error) {
+      this.set('errorMessage', edgeMessage(error) ?? '주제를 삭제하지 못했어요.')
+      return false
+    }
+    const clear = (m: MailMessage) => (m.topicId === id ? { ...m, topicId: undefined } : m)
+    this.topics = this.topics.filter((t) => t.id !== id)
+    this.messages = this.messages.map(clear)
+    this.threadCache.forEach((messages, key) => this.threadCache.set(key, messages.map(clear)))
+    if (this.filter.kind === 'topic' && this.filter.id === id) this.filter = { kind: 'all' }
+    this.changed()
+    return true
+  }
+
   /// Moves a message to another topic (undefined takes it out of its topic).
   async moveToTopic(messageID: string, topicID: string | undefined): Promise<void> {
     const message = this.message(messageID)
@@ -366,6 +385,11 @@ export class MailTabModel extends Observable {
       .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
   }
 
+  /// The full body (and HTML) has been fetched, or fetching it failed and the inbox copy stays.
+  isBodyLoaded(id: string): boolean {
+    return this.loadedBodyIDs.has(id)
+  }
+
   isLoadingThread(message: MailMessage): boolean {
     return this.loadingThreadKeys.has(conversationKey(message, this.senderAddress))
   }
@@ -427,7 +451,11 @@ export class MailTabModel extends Observable {
       void mail.body(id).then((body) => {
         this.loadedBodyIDs.add(id)
         this.updateMessage(id, body)
-      }).catch(() => {})
+      }).catch(() => {
+        // The inbox copy is shown instead of waiting forever.
+        this.loadedBodyIDs.add(id)
+        this.changed()
+      })
     }
     // Claude only runs on its own for mail that needs action; the rest wait for "AI 요약".
     if (selected && needsAutoInsight(selected)) void this.summarize(id)

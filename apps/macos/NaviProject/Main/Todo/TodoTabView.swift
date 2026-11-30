@@ -230,7 +230,7 @@ private struct TodoOverviewPanels: View {
         return VStack(alignment: .leading, spacing: 15) {
             NaviSectionHeader(title: "오늘의 흐름", tag: "\(progress.done)/\(progress.total) 완료")
             VStack(alignment: .leading, spacing: 5) {
-                Text("\(Int((fraction * 100).rounded()))%")
+                Text(progress.percentText)
                     .font(NaviFont.title(28))
                     .foregroundStyle(NaviTheme.purple)
                 VStack(alignment: .leading, spacing: 10) {
@@ -256,8 +256,8 @@ private struct TodoOverviewPanels: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    private func caption(_ progress: (done: Int, total: Int)) -> String {
-        switch progress {
+    private func caption(_ progress: SubtaskProgress) -> String {
+        switch (progress.done, progress.total) {
         case (_, 0): return "오늘 할 일이 아직 없어요."
         case let (done, total) where done == total: return "오늘 할 일을 모두 끝냈어요!"
         case let (done, total) where done * 2 >= total: return "오늘 할 일을 절반 끝냈어요."

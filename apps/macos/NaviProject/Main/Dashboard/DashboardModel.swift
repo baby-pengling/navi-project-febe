@@ -11,6 +11,39 @@ struct NaviCategory: Identifiable, Equatable, Hashable {
 }
 
 /// Shape of a top-level row from `get_todos` (children are summarized as progress).
+/// Anything with a done checkbox (todos and subtasks).
+protocol Completable { var isDone: Bool { get } }
+extension DashboardTodo: Completable {}
+extension TodoSubtask: Completable {}
+
+extension Array where Element == DashboardTodo {
+    /// Each subtask counts as one item; a todo without subtasks counts as one.
+    var itemProgress: SubtaskProgress {
+        reduce(into: SubtaskProgress(done: 0, total: 0)) { sum, todo in
+            if todo.subtasks.isEmpty {
+                sum.done += todo.isDone ? 1 : 0
+                sum.total += 1
+            } else {
+                sum.done += todo.subtasks.filter(\.isDone).count
+                sum.total += todo.subtasks.count
+            }
+        }
+    }
+}
+
+extension SubtaskProgress {
+    /// "25%", "12.5%": percent with at most one decimal.
+    var percentText: String {
+        let percent = total == 0 ? 0 : Double(done) / Double(total) * 100
+        return "\(percent.formatted(.number.precision(.fractionLength(0...1))))%"
+    }
+}
+
+extension Array where Element: Completable {
+    /// Keeps the given order but moves completed items to the bottom.
+    var doneLast: [Element] { filter { !$0.isDone } + filter(\.isDone) }
+}
+
 struct DashboardTodo: Identifiable, Equatable {
     enum Source: Equatable {
         case manual
@@ -157,9 +190,12 @@ final class DashboardModel: ObservableObject {
         errorMessage = message
     }
 
+    private var hasLoadedTodos = false
+
+    /// Only the very first load shows the loading state; later ones refresh in the background.
     private func loadTodos() async {
         guard let store else { return }
-        isLoadingTodos = true
+        if !hasLoadedTodos { isLoadingTodos = true }
         defer { isLoadingTodos = false }
         do {
             async let todos = store.todayTodos()
@@ -168,6 +204,7 @@ final class DashboardModel: ObservableObject {
             self.todos = try await todos
             self.todoCategories = try await todoCategories
             self.calendarCategories = try await calendarCategories
+            hasLoadedTodos = true
         } catch {
             errorMessage = "할 일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
         }

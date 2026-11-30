@@ -51,6 +51,30 @@ export function wash(hex: string, opacity: number): string {
   return `rgb(${mix((value >> 16) & 0xff)}, ${mix((value >> 8) & 0xff)}, ${mix(value & 0xff)})`
 }
 
+/// True for pale colors (Google's pastel calendar colors) that need dark text on top.
+export function isLightColor(hex: string): boolean {
+  if (hex.startsWith('var(')) return false
+  const value = parseInt(naviHex(hex).slice(1), 16)
+  const [r, g, b] = [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff].map((c) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45
+}
+
+/// `color` darkened toward black by `amount` (0…1).
+export function shade(hex: string, amount: number): string {
+  if (hex.startsWith('var(')) return `color-mix(in srgb, ${hex} ${(1 - amount) * 100}%, black)`
+  const value = parseInt(naviHex(hex).slice(1), 16)
+  const mix = (channel: number) => Math.round(channel * (1 - amount))
+  return `rgb(${mix((value >> 16) & 0xff)}, ${mix((value >> 8) & 0xff)}, ${mix(value & 0xff)})`
+}
+
+/// Readable text color for a tinted surface: the tint itself, or a dark shade of a pale one.
+export const tintText = (hex: string) => (isLightColor(hex) ? shade(hex, 0.62) : hex)
+/// Background wash for a tinted block: pale colors are already light, so they wash less.
+export const tintFill = (hex: string, opacity = 0.14) => (isLightColor(hex) ? wash(hex, 0.75) : wash(hex, opacity))
+
 type Weight = 'thin' | 'light' | 'regular' | 'medium' | 'semibold' | 'bold' | 'heavy' | 'black'
 const weights: Record<Weight, number> = {
   thin: 100,

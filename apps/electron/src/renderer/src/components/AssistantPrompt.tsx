@@ -68,5 +68,7 @@ function notes(tools: string[]): string[] {
   if (tools.includes('create_todo')) notes.push('할 일 목록에 추가했어요.')
   if (tools.includes('create_mail_draft')) notes.push('메일 초안은 메일 탭 임시보관함에서 확인 후 보낼 수 있어요.')
   if (tools.includes('propose_calendar_event')) notes.push('일정 제안을 저장했어요. 승인 화면은 아직 준비 중이에요.')
+  if (tools.some((tool) => ['set_event_tag', 'create_tag', 'update_tag', 'delete_tag'].includes(tool))) notes.push('일정 태그를 바꿨어요.')
+  if (tools.some((tool) => ['set_mail_tag', 'create_mail_tag', 'update_mail_tag', 'merge_mail_tags', 'delete_mail_tag'].includes(tool))) notes.push('메일 태그를 정리했어요.')
   return notes
 }

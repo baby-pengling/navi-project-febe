@@ -346,7 +346,7 @@ struct FloatingTodoListScreen: View {
             onOpenMainWindow: onOpenMainWindow
         ) {
             FloatingCard {
-                ForEach(model.todos) { todo in
+                ForEach(model.todos.doneLast) { todo in
                     FloatingTodoRow(todo: todo, model: model)
                 }
                 addRow
@@ -507,7 +507,7 @@ struct FloatingTodoDetailScreen: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(todo.subtasks) { subtask in
+                ForEach(todo.subtasks.doneLast) { subtask in
                     Button { model.toggleSubtask(subtask.id, of: todo.id) } label: {
                         HStack(spacing: 10) {
                             NaviCheckbox(isChecked: subtask.isDone)

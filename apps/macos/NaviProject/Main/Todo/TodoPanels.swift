@@ -73,7 +73,7 @@ struct TodoDetailPanel: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
-                        ForEach(todo.subtasks) { subtask in
+                        ForEach(todo.subtasks.doneLast) { subtask in
                             Button { model.toggleSubtask(subtask.id, of: todo.id) } label: {
                                 HStack(spacing: 10) {
                                     NaviCheckbox(isChecked: subtask.isDone)
