@@ -312,7 +312,7 @@ function HeaderButtons({ openMain }: { openMain: OpenMain }) {
         title="큰 화면으로 보기"
         aria-label="큰 화면으로 보기"
         onClick={() => openMain(null)}
-        style={{ color: T.cardWhite, background: T.purple, borderRadius: 5, padding: 4, width: 24, height: 23, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        style={{ color: T.onPrimary, background: T.purple, borderRadius: 5, padding: 4, width: 24, height: 23, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       >
         <NaviIcon name="IconExpand" size={14} />
       </button>

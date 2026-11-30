@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { F, T, naviHex, wash } from '@/lib/theme'
-import type { AgentShape } from '@/lib/appearance'
+import { DEFAULT_APPEARANCE, SHAPES, TEXTURES, type AgentShape, type AgentTexture } from '@/lib/appearance'
 import { addDays, addMonths, format, isSameDay, startOfMonth, startOfWeek } from '@/lib/dates'
 import type { NaviCategory } from '@/data/types'
 
 // Port of DesignSystem/NaviComponents.swift.
 
 const iconURLs = import.meta.glob<string>('../assets/icons/*.svg', { eager: true, import: 'default', query: '?url' })
+const CUSTOM_LETTER_PATHS: Partial<Record<AgentShape, string>> = {
+  A: 'M58 9 C72 9 84 17 91 30 L103 54 C111 69 104 84 91 91 C79 97 67 91 58 85 C49 92 36 97 24 91 C10 83 9 67 17 52 L30 28 C37 16 46 9 58 9 Z',
+  I: 'M57 10 H63 C79 10 88 21 88 36 V66 C88 83 78 93 62 93 H58 C42 93 32 83 32 66 V36 C32 21 42 10 57 10 Z',
+  J: 'M35 12 H83 C96 12 104 22 104 34 C104 44 98 49 91 54 V68 C91 86 78 95 57 95 H37 C23 95 16 87 16 76 C16 65 23 57 35 54 V48 C23 48 16 40 16 30 C16 20 24 12 35 12 Z',
+  L: 'M41 8 C58 8 70 20 70 37 V42 C87 43 97 55 97 71 C97 84 87 92 73 92 H35 C21 92 13 82 13 68 V37 C13 20 25 8 41 8 Z',
+  T: 'M33 12 H87 C102 12 109 23 109 35 C109 47 102 55 91 58 H88 V77 C88 89 79 95 67 95 H53 C41 95 32 89 32 77 V58 H29 C18 55 11 47 11 35 C11 23 18 12 33 12 Z',
+  Y: 'M19 12 C31 3 47 6 58 17 C70 6 87 3 100 12 C112 21 114 37 105 52 L87 70 V79 C87 90 78 96 66 96 H50 C38 96 31 89 31 78 V67 L14 50 C4 35 7 21 19 12 Z',
+  Z: 'M34 14 H83 C96 14 104 24 104 36 C104 46 98 53 88 61 L83 65 C95 66 103 74 103 83 C103 92 95 96 83 96 H34 C21 96 16 88 16 78 C16 67 21 60 32 51 L38 46 H34 C22 46 16 39 16 30 C16 21 23 14 34 14 Z'
+}
 
 export function asset(name: string): string {
   return iconURLs[`../assets/icons/${name}.svg`] ?? ''
@@ -55,9 +64,40 @@ export function NaviLogoMark({ width }: { width: number }) {
   </svg>
 }
 
-export function NaviMascot({ width, shape, main, dot }: { width: number; shape?: AgentShape; main?: string; dot?: string }) {
+export function NaviMascot({ width, shape, texture, main, dot }: { width: number; shape?: AgentShape; texture?: AgentTexture; main?: string; dot?: string }) {
   const mascotRef = useRef<SVGSVGElement>(null)
   const eyesRef = useRef<SVGGElement>(null)
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const [currentShape, setCurrentShape] = useState<AgentShape>(() => {
+    const stored = document.documentElement.dataset.naviShape
+    return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
+  })
+  const [currentTexture, setCurrentTexture] = useState<AgentTexture>(() => TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+  const requestedShape = shape ?? currentShape
+  const [displayShape, setDisplayShape] = useState<AgentShape>(requestedShape)
+  const [morphing, setMorphing] = useState(false)
+
+  useEffect(() => {
+    if (requestedShape === displayShape) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDisplayShape(requestedShape)
+      return
+    }
+    setMorphing(false)
+    const frame = requestAnimationFrame(() => setMorphing(true))
+    const swap = window.setTimeout(() => setDisplayShape(requestedShape), 160)
+    const finish = window.setTimeout(() => setMorphing(false), 460)
+    return () => { cancelAnimationFrame(frame); clearTimeout(swap); clearTimeout(finish) }
+  }, [requestedShape])
+
+  useEffect(() => {
+    const update = () => {
+      if (!shape) setCurrentShape(SHAPES.find((item) => item === document.documentElement.dataset.naviShape) ?? DEFAULT_APPEARANCE.shape)
+      if (!texture) setCurrentTexture(TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+    }
+    document.documentElement.addEventListener('navi-appearance-change', update)
+    return () => document.documentElement.removeEventListener('navi-appearance-change', update)
+  }, [shape, texture])
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -92,16 +132,46 @@ export function NaviMascot({ width, shape, main, dot }: { width: number; shape?:
     element.classList.add('navi-bounce')
   }
 
-  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label="navi 캐릭터" className={`navi-mascot ${shape ? `shape-${shape}` : 'shape-current'}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
-    <path className="navi-shape navi-shape-dome" d="M13 75C13 44 31 15 58 15c29 0 46 26 46 60 0 14-15 18-46 18S13 89 13 75Z" />
-    <path className="navi-shape navi-shape-cloud" d="M15 73c-8-17 0-34 16-39 5-19 31-25 44-9 18-3 30 10 27 25 10 15 2 36-19 41H38C25 91 18 85 15 73Z" />
-    <path className="navi-shape navi-shape-square" d="M38 15h42c17 0 25 10 25 26v29c0 16-9 23-25 23H38c-17 0-25-8-25-24V39c0-16 9-24 25-24Z" />
-    <path className="navi-shape navi-shape-bean" d="M55 14c17-6 25 7 36 26 12 19 20 32 11 45-6 9-23 10-44 9-23 0-40-2-46-11-8-13 2-31 14-47 10-13 19-20 29-22Z" />
-    <path className="navi-shape navi-shape-star" d="M59 12c10 0 13 17 21 21 7 5 23 5 26 15 3 9-10 20-10 28 0 9 3 17-5 21-8 5-22-5-32-5s-23 10-32 5c-9-5-5-17-6-24-2-8-13-16-10-25 3-10 20-11 27-16 8-5 11-20 21-20Z" />
+  const material = texture ?? currentTexture
+  const letter = displayShape
+  const narrowLetterPath = CUSTOM_LETTER_PATHS[letter]
+  const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
+  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
+    <defs>
+      <mask id={`${uid}-body`} maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="100">
+        {narrowLetterPath ? <path d={narrowLetterPath} fill="white" /> : <>
+          <text {...letterProps} fill="white" stroke="white">{letter}</text>
+          <ellipse cx="58" cy="51" rx="37" ry="23" fill="white" />
+        </>}
+      </mask>
+      <linearGradient id={`${uid}-metal`} x1="0" y1="0" x2=".9" y2="1">
+        <stop offset="0" stopColor="white" stopOpacity=".62" />
+        <stop offset=".18" stopColor="white" stopOpacity=".04" />
+        <stop offset=".4" stopColor="black" stopOpacity=".23" />
+        <stop offset=".68" stopColor="white" stopOpacity=".36" />
+        <stop offset="1" stopColor="black" stopOpacity=".3" />
+      </linearGradient>
+      <radialGradient id={`${uid}-balloon`} cx=".28" cy=".18" r=".9">
+        <stop offset="0" stopColor="white" stopOpacity=".78" />
+        <stop offset=".28" stopColor="white" stopOpacity=".16" />
+        <stop offset=".8" stopColor="black" stopOpacity=".05" />
+        <stop offset="1" stopColor="black" stopOpacity=".25" />
+      </radialGradient>
+    </defs>
+    <g className="navi-mascot-body">
+      {narrowLetterPath ? <path d={narrowLetterPath} fill="var(--mascot-main)" /> : <>
+        <text className="navi-shape-letter" {...letterProps}>{letter}</text>
+        <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
+      </>}
+    </g>
+    {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
+    {material === 'balloon' && <ellipse cx="39" cy="31" rx="12" ry="4" fill="white" opacity=".4" transform="rotate(-20 39 31)" mask={`url(#${uid}-body)`} pointerEvents="none" />}
+    <g transform={letter === 'L' ? 'translate(-17 0)' : letter === 'A' ? 'translate(0 -6)' : letter === 'I' || letter === 'T' || letter === 'Y' ? 'translate(0 -8)' : undefined}>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
       <circle cx="41" cy="47" r="6" fill="#19191C"/><circle cx="71" cy="47" r="6" fill="#19191C"/>
       <path d="M43 43l.8 1.8L45.6 45.6l-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8L43 43Z M73 43l.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8L73 43Z" fill="white" />
+    </g>
     </g>
     <circle cx="111" cy="83" r="8" fill="var(--mascot-dot)"/>
   </svg>
@@ -329,7 +399,7 @@ export function NaviDateField({ title, date, onChange, size = 'compact', dateOnl
             <select aria-label="분" value={date.getMinutes()} onChange={(e) => setTime(date.getHours(), Number(e.target.value))} style={timeSelectStyle}>{Array.from({ length: 60 }, (_, i) => <option key={i} value={i}>{String(i).padStart(2, '0')}</option>)}</select>
             <select aria-label="오전 오후" value={isPM ? 'PM' : 'AM'} onChange={(e) => setTime((date.getHours() % 12) + (e.target.value === 'PM' ? 12 : 0), date.getMinutes())} style={timeSelectStyle}><option>AM</option><option>PM</option></select>
           </HStack>}
-          <button type="button" onClick={() => setOpen(false)} style={{ ...F.body(12, 'semibold'), color: T.cardWhite, background: T.purple, borderRadius: 7, padding: 7, textAlign: 'center' }}>적용</button>
+          <button type="button" onClick={() => setOpen(false)} style={{ ...F.body(12, 'semibold'), color: T.onPrimary, background: T.purple, borderRadius: 7, padding: 7, textAlign: 'center' }}>적용</button>
         </div>
       )}
     </div>
@@ -488,7 +558,7 @@ export function NaviCompressButton() {
       onClick={() => window.navi.widget.compress()}
       className="hover-dim"
       style={{
-        color: T.cardWhite,
+        color: T.onPrimary,
         background: T.purple,
         borderRadius: 5,
         padding: 6,
@@ -874,7 +944,7 @@ export function NaviPromptInput({ prompt, action = 'send', compact = false, onSu
         className="hover-dim"
         style={
           action === 'send'
-            ? { color: T.cardWhite, background: T.purple, padding: compact ? '6px 10px' : '10px 15px', borderRadius: compact ? 7 : 10, display: 'flex' }
+            ? { color: T.onPrimary, background: T.purple, padding: compact ? '6px 10px' : '10px 15px', borderRadius: compact ? 7 : 10, display: 'flex' }
             : { ...F.body(12, 'bold'), color: T.purple, background: T.lavender, padding: '10px 25px', borderRadius: 10 }
         }
       >

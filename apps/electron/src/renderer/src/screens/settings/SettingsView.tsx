@@ -7,7 +7,7 @@ import { HStack, NaviCheckCircle, NaviImage, NaviPanel, NaviPillButton, NaviSect
 import type { MainDialog } from '../MainWindow'
 import { AppearancePicker } from '@/components/AppearancePicker'
 
-/// Figma "12 - 설정": profile + notifications on the left, connected services on the right.
+/// Profile, notifications, and connected services on the left; appearance on the right.
 export function SettingsView({ model, onDialog, onSignOut }: {
   model: SettingsModel
   onDialog: (dialog: MainDialog) => void
@@ -78,7 +78,24 @@ export function SettingsView({ model, onDialog, onSignOut }: {
               </HStack>
             </NaviPanel>
 
-            <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16} fillsHeight>
+            <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
+              <NaviSectionHeader title="연결된 서비스" tag="2개" />
+              <span style={{ ...F.body(10), color: T.grayText }}>{googleCaption}</span>
+              {serviceRow('Gmail', 'GmailLogo', services.mailConnected)}
+              {serviceRow('Google Calendar', 'GoogleCalendarLogo', services.calendarConnected)}
+              {model.isConnectingGoogle && (
+                <HStack style={{ ...F.body(11), color: T.grayText }}>
+                  브라우저에서 Google 계정을 선택하고 승인해 주세요.
+                  <Spacer />
+                  <button type="button" onClick={() => model.cancelGoogleConnect()} style={{ ...F.body(11, 'semibold'), color: T.purple }}>
+                    취소
+                  </button>
+                </HStack>
+              )}
+              {model.connectError && <span style={{ ...F.body(11), color: T.red }}>{model.connectError}</span>}
+            </NaviPanel>
+
+            <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
               <NaviSectionHeader title="알림 설정" />
               <HStack style={{ width: '100%', padding: '8px 14px', background: T.cardWhite, border: `1px solid ${T.border}`, borderRadius: 15 }}>
                 <VStack spacing={3} align="flex-start">
@@ -99,25 +116,9 @@ export function SettingsView({ model, onDialog, onSignOut }: {
             </NaviPanel>
           </VStack>
 
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <VStack spacing={12}>
-              <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
-                <NaviSectionHeader title="연결된 서비스" tag="2개" />
-                <span style={{ ...F.body(10), color: T.grayText }}>{googleCaption}</span>
-                {serviceRow('Gmail', 'GmailLogo', services.mailConnected)}
-                {serviceRow('Google Calendar', 'GoogleCalendarLogo', services.calendarConnected)}
-                {model.isConnectingGoogle && (
-                  <HStack style={{ ...F.body(11), color: T.grayText }}>
-                    브라우저에서 Google 계정을 선택하고 승인해 주세요.
-                    <Spacer />
-                    <button type="button" onClick={() => model.cancelGoogleConnect()} style={{ ...F.body(11, 'semibold'), color: T.purple }}>
-                      취소
-                    </button>
-                  </HStack>
-                )}
-                {model.connectError && <span style={{ ...F.body(11), color: T.red }}>{model.connectError}</span>}
-              </NaviPanel>
-              <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+            <VStack spacing={12} style={{ flex: 1 }}>
+              <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16} fillsHeight>
                 <NaviSectionHeader title="나의 navi 꾸미기" />
                 <AppearancePicker value={model.appearance} onChange={(appearance) => model.setAppearance(appearance)} />
                 {model.appearanceError && <span style={{ ...F.body(11), color: T.red }}>{model.appearanceError}</span>}

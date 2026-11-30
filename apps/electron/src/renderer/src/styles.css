@@ -1,21 +1,15 @@
 @import './fonts/fonts.css';
 
-.navi-shape { display: none; fill: var(--mascot-main); }
-.navi-mascot.shape-dome .navi-shape-dome,
-.navi-mascot.shape-cloud .navi-shape-cloud,
-.navi-mascot.shape-square .navi-shape-square,
-.navi-mascot.shape-bean .navi-shape-bean,
-.navi-mascot.shape-star .navi-shape-star,
-:root:not([data-navi-shape]) .navi-mascot.shape-current .navi-shape-dome,
-:root[data-navi-shape='dome'] .navi-mascot.shape-current .navi-shape-dome,
-:root[data-navi-shape='cloud'] .navi-mascot.shape-current .navi-shape-cloud,
-:root[data-navi-shape='square'] .navi-mascot.shape-current .navi-shape-square,
-:root[data-navi-shape='bean'] .navi-mascot.shape-current .navi-shape-bean,
-:root[data-navi-shape='star'] .navi-mascot.shape-current .navi-shape-star { display: block; }
+.navi-shape-letter { fill: var(--mascot-main); stroke: var(--mascot-main); }
+.navi-texture-glow .navi-mascot-body { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--mascot-main) 55%, transparent)) drop-shadow(0 0 1.5px color-mix(in srgb, var(--mascot-main) 70%, transparent)); }
+.navi-texture-metal .navi-mascot-body { filter: drop-shadow(2px 3px 2px rgb(0 0 0 / .25)); }
+.navi-texture-balloon .navi-mascot-body { filter: drop-shadow(1px 3px 2px rgb(0 0 0 / .16)); }
 
 .navi-mascot.shape-current { animation: navi-idle 3.2s ease-in-out infinite; }
+.navi-mascot.navi-morphing { animation: navi-morph .46s ease-in-out both; }
 .navi-mascot.navi-bounce { animation: navi-bounce 0.52s cubic-bezier(.22,.8,.28,1.15); }
 @keyframes navi-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes navi-morph { 0%, 100% { transform: scale(1); } 28% { transform: scale(1.13,.78) translateY(5px); } 58% { transform: scale(.84,1.13) translateY(-4px); } 78% { transform: scale(1.04,.96); } }
 @keyframes navi-bounce { 0% { transform: scale(1,1); } 28% { transform: scale(1.12,.88) translateY(3px); } 58% { transform: scale(.92,1.12) translateY(-8px); } 78% { transform: scale(1.03,.97); } 100% { transform: scale(1,1); } }
 
 *,

@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 /// Color tokens from the Figma file's variables (`NaviTheme` in Swift).
 export const T = {
   purple: 'var(--navi-primary, #7165FF)', // User-selected primary
+  onPrimary: 'var(--navi-on-primary, #FFFFFF)',
   ink: '#19191C', // Black/Main
   dark: '#2E434E', // Dark
   grayMain: '#6B7B86', // Gray/Main

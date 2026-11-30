@@ -209,7 +209,7 @@ export class SessionStore extends Observable {
   }
 
   async saveAppearance(appearance: AgentAppearance): Promise<void> {
-    await this.updateUserMetadata({ navi_agent_shape: appearance.shape, navi_agent_color: appearance.color })
+    await this.updateUserMetadata({ navi_agent_shape: appearance.shape, navi_agent_color: appearance.color, navi_agent_texture: appearance.texture })
   }
 
   /// Gmail and Calendar are granted in one Google consent. The first time links the Google
