@@ -79,6 +79,23 @@ export function SettingsView({ model, onDialog, onSignOut }: {
             </NaviPanel>
 
             <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
+              <NaviSectionHeader title="연결된 서비스" tag="2개" />
+              <span style={{ ...F.body(10), color: T.grayText }}>{googleCaption}</span>
+              {serviceRow('Gmail', 'GmailLogo', services.mailConnected)}
+              {serviceRow('Google Calendar', 'GoogleCalendarLogo', services.calendarConnected)}
+              {model.isConnectingGoogle && (
+                <HStack style={{ ...F.body(11), color: T.grayText }}>
+                  브라우저에서 Google 계정을 선택하고 승인해 주세요.
+                  <Spacer />
+                  <button type="button" onClick={() => model.cancelGoogleConnect()} style={{ ...F.body(11, 'semibold'), color: T.purple }}>
+                    취소
+                  </button>
+                </HStack>
+              )}
+              {model.connectError && <span style={{ ...F.body(11), color: T.red }}>{model.connectError}</span>}
+            </NaviPanel>
+
+            <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
               <NaviSectionHeader title="알림 설정" />
               <HStack style={{ width: '100%', padding: '8px 14px', background: T.cardWhite, border: `1px solid ${T.border}`, borderRadius: 15 }}>
                 <VStack spacing={3} align="flex-start">
@@ -96,22 +113,6 @@ export function SettingsView({ model, onDialog, onSignOut }: {
               <NotificationRow title="메일 발송 승인 요청" isOn={model.notifications.mailSendConfirmation} onToggle={() => toggle('mailSendConfirmation')} />
               <NotificationRow title="일정 등록 승인 요청" isOn={model.notifications.calendarApproval} onToggle={() => toggle('calendarApproval')} />
               {model.notificationsError && <span style={{ ...F.body(10), color: T.red }}>{model.notificationsError}</span>}
-            </NaviPanel>
-            <NaviPanel spacing={12} horizontalPadding={16} verticalPadding={16}>
-              <NaviSectionHeader title="연결된 서비스" tag="2개" />
-              <span style={{ ...F.body(10), color: T.grayText }}>{googleCaption}</span>
-              {serviceRow('Gmail', 'GmailLogo', services.mailConnected)}
-              {serviceRow('Google Calendar', 'GoogleCalendarLogo', services.calendarConnected)}
-              {model.isConnectingGoogle && (
-                <HStack style={{ ...F.body(11), color: T.grayText }}>
-                  브라우저에서 Google 계정을 선택하고 승인해 주세요.
-                  <Spacer />
-                  <button type="button" onClick={() => model.cancelGoogleConnect()} style={{ ...F.body(11, 'semibold'), color: T.purple }}>
-                    취소
-                  </button>
-                </HStack>
-              )}
-              {model.connectError && <span style={{ ...F.body(11), color: T.red }}>{model.connectError}</span>}
             </NaviPanel>
           </VStack>
 
