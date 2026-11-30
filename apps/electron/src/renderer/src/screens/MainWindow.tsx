@@ -42,6 +42,7 @@ export type MainDialog =
   | { kind: 'newTodoCategory' }
   | { kind: 'editTodoCategory'; category: NaviCategory }
   | { kind: 'newCalendarCategory' }
+  | { kind: 'editCalendarCategory'; category: NaviCategory }
   | { kind: 'calendarPrepLoading' }
   | { kind: 'calendarPrepNoData' }
   | { kind: 'mailSent'; draft: MailDraft }
@@ -88,6 +89,8 @@ function makeModels(store: SessionStore) {
     await todo.load()
     await dashboard.load()
   })
+  // Prefetch so the todo tab opens with data already there.
+  void todo.load()
   return { settings, dashboard, todo, calendar, mail, chat, prompt }
 }
 
@@ -158,6 +161,10 @@ export function MainWindow({ store, onSignOut, onResetOnboarding }: {
       }
       case 'newCalendarCategory':
         return <CategoryDialog onCancel={close} onAdd={(name, color) => models.calendar.addCategory(name, color)} />
+      case 'editCalendarCategory': {
+        const category = activeDialog.category
+        return <CategoryDialog initial={category} onCancel={close} onAdd={(name, color) => models.calendar.updateCategory(category.id, name, color)} />
+      }
       case 'calendarPrepLoading':
         return <PrepLoadingDialog onCancel={close} />
       case 'calendarPrepNoData':
@@ -233,6 +240,7 @@ export function MainWindow({ store, onSignOut, onResetOnboarding }: {
           <CalendarTabView
             model={models.calendar}
             onAddCategory={() => setActiveDialog({ kind: 'newCalendarCategory' })}
+            onEditCategory={(category) => setActiveDialog({ kind: 'editCalendarCategory', category })}
             onStartPrep={() => setActiveDialog({ kind: 'calendarPrepLoading' })}
           />
         )

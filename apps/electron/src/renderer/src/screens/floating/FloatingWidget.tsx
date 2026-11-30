@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { F, T, naviHex } from '@/lib/theme'
+import { F, T } from '@/lib/theme'
 import { format, isSameDay, isToday, addDays, startOfDay, DAY } from '@/lib/dates'
 import { useModel } from '@/lib/observable'
 import { supabase } from '@/lib/supabase'
 import { applyAppearance, DEFAULT_APPEARANCE, readAppearance } from '@/lib/appearance'
-import type { DashboardTodo, NaviCategory } from '@/data/types'
+import { doneLast, type DashboardTodo, type NaviCategory } from '@/data/types'
 import { FloatingWidgetModel, type FloatingMail } from '@/models/floating'
 import {
   HStack,
@@ -21,7 +21,7 @@ import {
   Spacer,
   VStack
 } from '@/components/core'
-import { DragHandle, GrowingTitleField, NaviCheckbox, NewEventPanel, ScheduleBlock, clockTime, timeRange } from '@/components/shared'
+import { DragHandle, GrowingTitleField, NaviCheckbox, NewEventPanel, ScheduleBlock, clockTime, eventTint, timeRange } from '@/components/shared'
 import { DeadlinePanel, deadlineText } from '@/components/todoPanels'
 import { WidgetLayoutButton, useWidgetLayout } from '@/components/WidgetLayout'
 
@@ -634,7 +634,7 @@ function EventListScreen({ model, openMain }: { model: FloatingWidgetModel; open
                 title={event.title}
                 timeRange={timeRange(event.startAt, event.endAt)}
                 location={event.location}
-                tint={event.category ? naviHex(event.category.color) : T.purple}
+                tint={eventTint(event)}
               />
             </button>
           ))}
@@ -701,7 +701,7 @@ function TodoListScreen({ model, openMain }: { model: FloatingWidgetModel; openM
     >
       <Card>
         {model.todos.length === 0 && <span style={{ ...F.body(11), color: T.grayText }}>오늘 할 일이 없어요.</span>}
-        {model.todos.map((todo) => (
+        {doneLast(model.todos).map((todo) => (
           <TodoRow key={todo.id} todo={todo} model={model} />
         ))}
         {/* Figma's add row: checkbox, "할 일 추가" field, a compact category picker, and the time. */}
@@ -791,7 +791,7 @@ function TodoDetailScreen({ model, todo, openMain }: { model: FloatingWidgetMode
             )}
           </HStack>
           <VStack spacing={3} style={{ padding: '0 5px' }}>
-            {todo.subtasks.map((subtask) => (
+            {doneLast(todo.subtasks).map((subtask) => (
               <button
                 key={subtask.id}
                 type="button"

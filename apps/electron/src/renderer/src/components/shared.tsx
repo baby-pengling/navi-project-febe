@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { F, T, naviHex, wash } from '@/lib/theme'
-import { format, isSameDay, isToday, isTomorrow } from '@/lib/dates'
+import { F, T, isLightColor, naviHex, shade, tintFill, tintText, wash } from '@/lib/theme'
+import { addDays, format, isSameDay, isToday, isTomorrow, startOfDay } from '@/lib/dates'
 import { isServerError, isUnavailable } from '@/data/edge'
 import { isEventDraftValid, isTodoDraftValid, type DashboardEvent, type DashboardTodo, type NaviCategory, type NewEventDraft, type NewTodoDraft, type SubtaskProgress } from '@/data/types'
 import type { TodoMeta } from '@/models/todo'
@@ -234,27 +234,39 @@ export function SubtaskProgressBar({ progress }: { progress: SubtaskProgress }) 
   )
 }
 
+/// An event's color: its Navi category (tag) if it has one, else Google's color for it, else
+/// Navi's primary color.
+export const eventTint = (event: Pick<DashboardEvent, 'category' | 'color'>) =>
+  event.category ? naviHex(event.category.color) : event.color ? naviHex(event.color) : T.purple
+
 // MARK: - Day timeline
 
-const HOUR_HEIGHT = 72
+const HOUR_HEIGHT_DEFAULT = 72
+/// Hour height for the compact variant (side panels such as the calendar's day detail).
+const COMPACT_HOUR_HEIGHT = 44
 /// Each hour's line sits half a label below its slot's top, so a slot scrolled to the top
 /// keeps its label fully visible.
 const TOP_INSET = 6
 
 const minutesOf = (date: Date) => date.getHours() * 60 + date.getMinutes()
-const yFor = (date: Date) => TOP_INSET + (minutesOf(date) / 60) * HOUR_HEIGHT
+const yForHour = (hourHeight: number) => (date: Date) => TOP_INSET + (minutesOf(date) / 60) * hourHeight
 
 /// Figma "Schedule - Hour" / "Schedule Block": an hourly ruler with event blocks laid out
 /// proportionally and, for today, a red current-time marker. Scrolls to the current hour (or
 /// the first event, if earlier) on appear. Used by the dashboard and the calendar tab.
-export function DayTimeline({ day, events, showsLocation = true, selectedEventID, onSelect, style }: {
+export function DayTimeline({ day, events, showsLocation = true, selectedEventID, onSelect, isCompact = false, style }: {
   day: Date
   events: DashboardEvent[]
   showsLocation?: boolean
   selectedEventID?: string
   onSelect?: (event: DashboardEvent) => void
+  /** Shorter hours and smaller event blocks, for narrow side panels. */
+  isCompact?: boolean
   style?: CSSProperties
 }) {
+  const HOUR_HEIGHT = isCompact ? COMPACT_HOUR_HEIGHT : HOUR_HEIGHT_DEFAULT
+  const yFor = yForHour(HOUR_HEIGHT)
+  const minBlock = isCompact ? 22 : 34
   const now = useNow()
   const scrollRef = useRef<HTMLDivElement>(null)
   const showsNow = isSameDay(now, day)
@@ -270,8 +282,53 @@ export function DayTimeline({ day, events, showsLocation = true, selectedEventID
 
   const isNearNow = (hour: number) => Math.abs(minutesOf(now) - hour * 60) < 10
 
+  // All-day events overlapping this day sit in a strip above the hourly ruler (Google style),
+  // so they can be opened (e.g. to tag them) like timed events.
+  const dayStart = startOfDay(day)
+  const dayEnd = addDays(dayStart, 1)
+  const allDay = events.filter((e) => e.isAllDay && e.startAt < dayEnd && e.endAt > dayStart)
+
   return (
-    <div ref={scrollRef} className="scroll" style={{ flex: 1, minHeight: 0, position: 'relative', ...style }}>
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, ...style }}>
+      {allDay.length > 0 && (
+        <HStack spacing={15} align="start" style={{ flexShrink: 0 }}>
+          <span style={{ ...F.body(10, 'semibold'), color: T.grayText, width: 35, textAlign: 'right', lineHeight: '22px', flexShrink: 0 }}>
+            종일
+          </span>
+          <VStack spacing={4} style={{ flex: 1, minWidth: 0, maxHeight: 22 * 3 + 8, overflowY: 'auto' }}>
+            {allDay.map((event) => {
+              const tint = eventTint(event)
+              const isSelected = event.id === selectedEventID
+              return (
+                <button
+                  key={event.id}
+                  type="button"
+                  className="truncate"
+                  onClick={() => onSelect?.(event)}
+                  disabled={!onSelect}
+                  style={{
+                    ...F.body(isCompact ? 11 : 12, 'bold'),
+                    textAlign: 'left',
+                    height: 22,
+                    lineHeight: '20px',
+                    padding: '0 8px',
+                    borderRadius: 4,
+                    width: '100%',
+                    flexShrink: 0,
+                    color: isLightColor(tint) ? shade(tint, 0.7) : T.ink,
+                    background: isLightColor(tint) ? tint : wash(tint, 0.32),
+                    border: `1px solid ${isSelected ? tintText(tint) : 'transparent'}`
+                  }}
+                >
+                  {event.category && <span style={{ fontWeight: 500, opacity: 0.8 }}>[{event.category.name}] </span>}
+                  {event.title}
+                </button>
+              )
+            })}
+          </VStack>
+        </HStack>
+      )}
+    <div ref={scrollRef} className="scroll" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div style={{ position: 'relative', height: 24 * HOUR_HEIGHT }}>
         {Array.from({ length: 24 }, (_, hour) => (
           <div key={hour} style={{ height: HOUR_HEIGHT }}>
@@ -296,8 +353,8 @@ export function DayTimeline({ day, events, showsLocation = true, selectedEventID
         {events
           .filter((e) => !e.isAllDay && isSameDay(e.startAt, day))
           .map((event) => {
-            const height = Math.max(yFor(event.endAt) - yFor(event.startAt) - 6, 34)
-            const tint = event.category ? naviHex(event.category.color) : T.purple
+            const height = Math.max(yFor(event.endAt) - yFor(event.startAt) - 6, minBlock)
+            const tint = eventTint(event)
             return (
               <div
                 key={event.id}
@@ -319,7 +376,8 @@ export function DayTimeline({ day, events, showsLocation = true, selectedEventID
                   timeRange={timeRange(event.startAt, event.endAt)}
                   location={showsLocation ? event.location : undefined}
                   tint={tint}
-                  isCompact={height < 54}
+                  isCompact={height < (isCompact ? 40 : 54)}
+                  size={isCompact ? 'small' : 'regular'}
                   style={{ height: '100%' }}
                 />
               </div>
@@ -355,6 +413,7 @@ export function DayTimeline({ day, events, showsLocation = true, selectedEventID
         )}
       </div>
     </div>
+    </div>
   )
 }
 
@@ -365,16 +424,19 @@ export const timeRange = (start: Date, end: Date) => `${clockTime(start)} - ${cl
 
 /// Figma "Schedule Block": category-tinted card with the title, a clock + time range, and an
 /// optional "| 📍 location". Short events collapse to one line.
-export function ScheduleBlock({ title, timeRange, location, tint, isCompact, style }: {
+export function ScheduleBlock({ title, timeRange, location, tint, isCompact, size = 'regular', style }: {
   title: string
   timeRange: string
   location?: string
   tint: string
   isCompact?: boolean
+  /** "small" shrinks the title and padding for compact timelines. */
+  size?: 'regular' | 'small'
   style?: CSSProperties
 }) {
+  const isSmall = size === 'small'
   const details = (
-    <HStack spacing={5} style={{ ...F.body(9, 'bold'), minWidth: 0 }}>
+    <HStack spacing={isSmall ? 3 : 5} style={{ ...F.body(isSmall ? 8 : 9, 'bold'), minWidth: 0 }}>
       <span style={{ width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <NaviIcon name="IconClock" size={12} />
       </span>
@@ -391,22 +453,22 @@ export function ScheduleBlock({ title, timeRange, location, tint, isCompact, sty
     </HStack>
   )
   const titleText = (
-    <span className="truncate" style={F.title(14)}>
+    <span className="truncate" style={{ ...F.title(isSmall ? 11 : 14), minWidth: 0 }}>
       {title}
     </span>
   )
   return (
     <div
       style={{
-        color: tint,
-        padding: '8px 12px',
+        color: tintText(tint),
+        padding: isSmall ? (isCompact ? '0 8px' : '5px 8px') : '8px 12px',
         width: '100%',
-        background: wash(tint, 0.14),
+        background: tintFill(tint),
         borderRadius: 5,
         display: 'flex',
         flexDirection: isCompact ? 'row' : 'column',
         alignItems: isCompact ? 'center' : 'flex-start',
-        gap: isCompact ? 8 : 5,
+        gap: isCompact ? (isSmall ? 6 : 8) : isSmall ? 2 : 5,
         overflow: 'hidden',
         ...style
       }}
@@ -576,9 +638,23 @@ export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일�
     }
   }
   const isValid = isEventDraftValid(draft)
+  const isAllDay = draft.isAllDay ?? false
   // Keep the event's length when the start moves, like Calendar does.
   const setStart = (startAt: Date) =>
     setDraft({ ...draft, startAt, endAt: new Date(startAt.getTime() + (draft.endAt.getTime() - draft.startAt.getTime())) })
+  // All-day ranges are whole days: the end field shows the last day, stored as the next midnight.
+  const lastDay = startOfDay(new Date(draft.endAt.getTime() - 1))
+  const setAllDay = (on: boolean) => {
+    if (on) {
+      const start = startOfDay(draft.startAt)
+      const last = startOfDay(new Date(Math.max(draft.startAt.getTime(), draft.endAt.getTime() - 1)))
+      setDraft({ ...draft, isAllDay: true, startAt: start, endAt: addDays(last, 1) })
+    } else {
+      const start = new Date(draft.startAt)
+      start.setHours(9, 0, 0, 0)
+      setDraft({ ...draft, isAllDay: false, startAt: start, endAt: new Date(start.getTime() + 60 * 60_000) })
+    }
+  }
   return (
     <NaviPanel fillsHeight>
       <NaviPanelHeader title={panelTitle} onClose={onCancel} />
@@ -587,19 +663,39 @@ export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일�
         <NaviCategoryPicker categories={categories} selection={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
       </FieldRow>
       <VStack spacing={5}>
-        <span style={{ ...F.title(14), color: T.ink }}>기간</span>
-        <HStack spacing={8}>
-          <NaviDateField title="시작" date={draft.startAt} onChange={setStart} />
-          <NaviDateField title="종료" date={draft.endAt} onChange={(endAt) => setDraft({ ...draft, endAt })} />
+        <HStack>
+          <span style={{ ...F.title(14), color: T.ink }}>기간</span>
+          <Spacer />
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={isAllDay}
+            onClick={() => setAllDay(!isAllDay)}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, ...F.body(12, 'medium'), color: T.dark }}
+          >
+            <NaviCheckbox isChecked={isAllDay} />
+            하루 종일
+          </button>
         </HStack>
-        {draft.endAt <= draft.startAt && <ErrorText>종료 시간은 시작 시간보다 늦어야 해요.</ErrorText>}
+        {isAllDay ? (
+          <HStack spacing={8}>
+            <NaviDateField title="시작" dateOnly date={draft.startAt} onChange={(day) => setStart(startOfDay(day))} />
+            <NaviDateField title="종료" dateOnly date={lastDay} onChange={(day) => setDraft({ ...draft, endAt: addDays(startOfDay(day), 1) })} />
+          </HStack>
+        ) : (
+          <HStack spacing={8}>
+            <NaviDateField title="시작" date={draft.startAt} onChange={setStart} />
+            <NaviDateField title="종료" date={draft.endAt} onChange={(endAt) => setDraft({ ...draft, endAt })} />
+          </HStack>
+        )}
+        {draft.endAt <= draft.startAt && <ErrorText>{isAllDay ? '종료일은 시작일과 같거나 늦어야 해요.' : '종료 시간은 시작 시간보다 늦어야 해요.'}</ErrorText>}
       </VStack>
       <NaviTextField title="장소" size="compact" value={draft.location} onChange={(location) => setDraft({ ...draft, location })} />
       <VStack spacing={8}>
         <span style={{ ...F.title(14), color: T.ink }}>미리보기</span>
         <ScheduleBlock
           title={draft.title || '새 일정'}
-          timeRange={timeRange(draft.startAt, draft.endAt)}
+          timeRange={isAllDay ? '하루 종일' : timeRange(draft.startAt, draft.endAt)}
           location={draft.location || undefined}
           tint={draft.category ? naviHex(draft.category.color) : T.purple}
         />

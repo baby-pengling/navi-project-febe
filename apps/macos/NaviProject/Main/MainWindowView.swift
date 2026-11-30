@@ -112,6 +112,8 @@ struct MainWindowView: View {
         .padding(.horizontal, 15)
         .padding(.vertical, 10)
         .background(NaviTheme.canvas)
+        // Prefetch so the todo tab opens with data already there.
+        .task { await todoModel.load() }
         .overlay {
             // Dialogs dim the whole window (sidebar included), per the Figma scrim.
             if let activeDialog {

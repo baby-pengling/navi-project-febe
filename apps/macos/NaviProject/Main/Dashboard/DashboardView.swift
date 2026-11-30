@@ -109,7 +109,7 @@ struct DashboardView: View {
         NaviPanel {
             NaviSectionHeader(
                 title: "오늘 할 일",
-                tag: "\(model.completedTodoCount)/\(model.todos.count) 완료",
+                tag: model.todos.itemProgress.percentText,
                 onViewAll: { onSelectTab(.todo) }
             )
             if model.todos.isEmpty {
@@ -123,7 +123,7 @@ struct DashboardView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 5))
             }
             VStack(spacing: 7) {
-                ForEach(model.todos.prefix(5)) { todo in
+                ForEach(model.todos.doneLast.prefix(5)) { todo in
                     TodoItemRow(
                         todo: todo,
                         meta: TodoItemRow.dashboardMeta(for: todo),

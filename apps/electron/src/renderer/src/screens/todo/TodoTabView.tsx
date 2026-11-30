@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { F, T } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
-import type { DashboardTodo, NaviCategory } from '@/data/types'
+import { doneLast, percentText, type DashboardTodo, type NaviCategory } from '@/data/types'
 import { TODO_FILTERS, filterTitle, groupTitle, type TodoTabModel } from '@/models/todo'
 import {
   HStack,
@@ -133,7 +133,7 @@ export function TodoTabView({ model, onAddCategory, onEditCategory }: { model: T
             </HStack>
             <VStack spacing={20} className="scroll" style={{ flex: 1, minHeight: 0 }} onDragStart={(event) => setDraggingTodoID(event.dataTransfer.getData('application/x-navi-todo') || null)} onDragEnd={() => setDraggingTodoID(null)}>
               {model.errorMessage && <ErrorText>{model.errorMessage}</ErrorText>}
-              {model.isLoading && <NaviLoadingStatus message="할 일을 불러오는 중…" compact />}
+              {model.isLoading && groupedTodos.length === 0 && <NaviLoadingStatus message="할 일을 불러오는 중…" compact />}
               {!model.isLoading && model.groupedTodos.length === 0 && (
                 <span style={{ ...F.body(12), color: T.grayText, padding: '8px 10px', background: T.itemBackground, borderRadius: 5 }}>
                   {emptyMessage}
@@ -158,7 +158,7 @@ export function TodoTabView({ model, onAddCategory, onEditCategory }: { model: T
                       onClick={() => selectTodo(todo)}
                       onDropTodo={(dragged, position) => model.move(dragged, todo.id, position)}
                     />
-                    {expandedTodos.has(todo.id) && todo.subtasks.map((subtask) => (
+                    {expandedTodos.has(todo.id) && doneLast(todo.subtasks).map((subtask) => (
                       <div key={subtask.id} onClick={() => model.set('panel', { kind: 'detail', id: todo.id })} style={{ ...F.body(12), color: subtask.isDone ? T.grayText : T.ink, display: 'flex', alignItems: 'center', gap: 9, padding: '6px 12px 6px 52px', textAlign: 'left', textDecoration: subtask.isDone ? 'line-through' : undefined, cursor: 'pointer' }}>
                         <button type="button" aria-label={`${subtask.title} ${subtask.isDone ? '완료 취소' : '완료'}`} onClick={(event) => { event.stopPropagation(); model.toggleSubtask(subtask.id, todo.id) }}><NaviCheckbox isChecked={subtask.isDone} /></button>
                         {subtask.title}
@@ -199,7 +199,7 @@ function TodoOverviewPanels({ model, onAddCategory, onEditCategory }: { model: T
       <Card spacing={15}>
         <NaviSectionHeader title="오늘의 흐름" tag={`${done}/${total} 완료`} />
         <VStack spacing={5} style={{ paddingRight: 24 }}>
-          <span style={{ ...F.title(28), color: T.purple }}>{Math.round(fraction * 100)}%</span>
+          <span style={{ ...F.title(28), color: T.purple }}>{percentText(model.todayProgress)}</span>
           <VStack spacing={10}>
             <span style={{ ...F.body(12), color: T.grayText }}>{caption(done, total)}</span>
             <div style={{ height: 8, borderRadius: 4, background: T.itemBackground, overflow: 'hidden' }}>

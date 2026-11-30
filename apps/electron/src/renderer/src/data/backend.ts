@@ -172,6 +172,10 @@ export class TodoStore {
     await unwrap(this.client.from('calendar_categories').insert({ ...category, user_id: this.userID }))
   }
 
+  async updateCalendarCategory(id: string, change: { name: string; color: string }): Promise<void> {
+    await unwrap(this.client.from('calendar_categories').update({ ...change, updated_at: new Date().toISOString() }).eq('id', id))
+  }
+
   async setCalendarCategory(id: string, isVisible: boolean): Promise<void> {
     await unwrap(this.client.from('calendar_categories').update({ is_visible: isVisible }).eq('id', id))
   }

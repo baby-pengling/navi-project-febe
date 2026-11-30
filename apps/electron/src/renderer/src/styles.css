@@ -84,6 +84,14 @@ button:not(:disabled):hover { transform: translateY(-1px); }
   transform: none;
   background-color: var(--navi-selected, #f6f5ff);
 }
+/* Month-grid cells share borders with their neighbours, so a lift or press tears the grid
+   lines apart. They tint in place instead. */
+.calendar-cell { transition: background-color 120ms ease, box-shadow 120ms ease; }
+/* Hover is a neutral gray so it never reads as the (purple) selected day. */
+.calendar-cell:not(:disabled):not([aria-current='date']):hover { transform: none; background-color: #f6f7f9 !important; }
+.calendar-cell:not(:disabled):hover,
+.calendar-cell:not(:disabled):active { transform: none; }
+.calendar-cell:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--navi-primary, #7165ff); }
 .navi-tab:not([aria-pressed='true']):hover {
   background-color: var(--navi-selected, #f6f5ff) !important;
   color: var(--navi-primary, #7165ff) !important;
@@ -276,3 +284,17 @@ textarea::placeholder {
   .appearance-picker-layout { grid-template-columns: 220px minmax(0, 1fr); }
   .appearance-picker-shapes { grid-template-columns: repeat(13, minmax(0, 1fr)); }
 }
+/* Mail: conversation rows and the topic list's delete icon. */
+.thread-row { transition: background 0.12s ease; }
+.thread-row:hover { background: #F4F3FA; }
+.fold-bubble { transition: background 0.12s ease, border-color 0.12s ease; }
+.fold-bubble > * { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity 0.12s ease; }
+.fold-icon { opacity: 0; }
+.fold-row:hover .fold-bubble { background: #F1F1F4; border-color: #DCDBE0; }
+.fold-row:hover .fold-count { opacity: 0; }
+.fold-row:hover .fold-icon { opacity: 1; }
+.topic-delete { transition: background 0.12s ease, color 0.12s ease; }
+.topic-delete:hover { background: #FFE3E5; color: #E5404F !important; }
+
+/* Mail detail: the "opening" status only shows if loading takes a moment, so quick opens stay blank. */
+.body-wait { animation: fade-in 0.2s ease-out 0.35s both; }

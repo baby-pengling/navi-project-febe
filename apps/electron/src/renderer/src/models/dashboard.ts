@@ -61,10 +61,15 @@ export class DashboardModel extends Observable {
     this.errorMessage = message
   }
 
+  private hasLoadedTodos = false
+
+  /// Only the very first load shows the loading state; later ones refresh in the background.
   private async loadTodos(): Promise<void> {
     if (!this.store) return
-    this.isLoadingTodos = true
-    this.changed()
+    if (!this.hasLoadedTodos) {
+      this.isLoadingTodos = true
+      this.changed()
+    }
     try {
       const [todos, todoCategories, calendarCategories] = await Promise.all([
         this.store.todayTodos(),
@@ -74,6 +79,7 @@ export class DashboardModel extends Observable {
       this.todos = todos.sort((a, b) => a.orderIndex - b.orderIndex)
       this.todoCategories = todoCategories
       this.calendarCategories = calendarCategories
+      this.hasLoadedTodos = true
     } catch {
       this.errorMessage = '할 일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
     } finally {

@@ -11,7 +11,7 @@ import AppKit
 final class AppSessionStore: ObservableObject {
     static let redirectURL = URL(string: "navi://auth-callback")!
     /// Read/label/draft/send mail and read/write events (Notion "API 명세" google-auth).
-    static let googleScopes = "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events"
+    static let googleScopes = "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 
     @Published private(set) var session: Session?
     @Published private(set) var isLoading = true

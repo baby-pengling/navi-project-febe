@@ -317,7 +317,7 @@ export class FloatingWidgetModel extends Observable {
   }
 
   draft(event: DashboardEvent): NewEventDraft {
-    return { title: event.title, category: event.category, startAt: event.startAt, endAt: event.endAt, location: event.location ?? '' }
+    return { title: event.title, category: event.category, startAt: event.startAt, endAt: event.endAt, location: event.location ?? '', isAllDay: event.isAllDay }
   }
 
   newEventDraft(fromMail?: string): NewEventDraft {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { F, T } from '@/lib/theme'
 import { format } from '@/lib/dates'
 import { useModel } from '@/lib/observable'
-import type { DashboardMail, DashboardTodo } from '@/data/types'
+import { doneLast, itemProgress, percentText, type DashboardMail, type DashboardTodo } from '@/data/types'
 import type { DashboardModel } from '@/models/dashboard'
 import type { SettingsModel } from '@/models/settings'
 import type { MainTab } from '../MainWindow'
@@ -114,17 +114,17 @@ export function DashboardView({ model, settingsModel, onSelectTab, onConnect }: 
             <NaviPanel>
               <NaviSectionHeader
                 title="오늘 할 일"
-                tag={`${model.completedTodoCount}/${model.todos.length} 완료`}
+                tag={percentText(itemProgress(model.todos))}
                 onViewAll={() => onSelectTab('todo')}
               />
-              {model.isLoadingTodos && <NaviLoadingStatus message="오늘 할 일을 불러오는 중…" compact />}
+              {model.isLoadingTodos && model.todos.length === 0 && <NaviLoadingStatus message="오늘 할 일을 불러오는 중…" compact />}
               {!model.isLoadingTodos && model.todos.length === 0 && (
                 <span style={{ ...F.body(12), color: T.grayText, padding: '8px 10px', background: T.itemBackground, borderRadius: 5 }}>
                   오늘 할 일이 없어요.
                 </span>
               )}
               <VStack spacing={7}>
-                {model.todos.slice(0, 5).map((todo) => (
+                {doneLast(model.todos).slice(0, 5).map((todo) => (
                   <TodoItemRow
                     key={todo.id}
                     todo={todo}

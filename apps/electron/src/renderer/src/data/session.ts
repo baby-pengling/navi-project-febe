@@ -6,7 +6,7 @@ import { unwrap, TodoStore } from './backend'
 import { makeEdgeServices, type EdgeServices } from './edge'
 
 /// Read/label/draft/send mail and read/write events (Notion "API 명세" google-auth).
-export const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events'
+export const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly'
 
 /// How long the browser consent may take before the app stops waiting for `navi://`.
 const OAUTH_TIMEOUT_MS = 5 * 60_000

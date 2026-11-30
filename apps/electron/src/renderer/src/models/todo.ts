@@ -2,7 +2,7 @@ import { Observable } from '@/lib/observable'
 import { addDays, format, isSameDay, nextHour, startOfDay, startOfWeek } from '@/lib/dates'
 import type { TodoStore } from '@/data/backend'
 import { edgeMessage, type EdgeServices } from '@/data/edge'
-import type { DashboardTodo, NaviCategory, NewTodoDraft, PrepSuggestion, TodoSource } from '@/data/types'
+import { itemProgress, type DashboardTodo, type NaviCategory, type NewTodoDraft, type PrepSuggestion, type TodoSource } from '@/data/types'
 
 export type TodoFilter = 'all' | 'today' | 'thisWeek' | 'overdue' | 'noDeadline'
 export type TodoGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDeadline'
@@ -88,15 +88,22 @@ export class TodoTabModel extends Observable {
 
   // MARK: - Loading
 
+  private hasLoaded = false
+
+  /// Fetches todos and categories. Only the very first load shows the loading state;
+  /// later calls (revisiting the tab, after edits) refresh in the background.
   async load(): Promise<void> {
     if (!this.store) return
-    this.isLoading = true
-    this.changed()
+    if (!this.hasLoaded) {
+      this.isLoading = true
+      this.changed()
+    }
     try {
       const [todos, categories] = await Promise.all([this.store.allTodos(), this.store.todoCategories()])
       this.todos = todos
       this.categories = categories
       this.errorMessage = null
+      this.hasLoaded = true
     } catch {
       this.errorMessage = '할 일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
     } finally {
@@ -116,9 +123,9 @@ export class TodoTabModel extends Observable {
   }
 
   /// "오늘의 흐름": today's todos done / total.
+  /// "오늘의 흐름": each subtask counts as one item; a todo without subtasks counts as one.
   get todayProgress(): { done: number; total: number } {
-    const today = this.todos.filter((t) => this.group(t) === 'today')
-    return { done: today.filter((t) => t.isDone).length, total: today.length }
+    return itemProgress(this.todos.filter((t) => this.group(t) === 'today'))
   }
 
   count(category: NaviCategory): number {
@@ -135,7 +142,8 @@ export class TodoTabModel extends Observable {
         group,
         todos: visible
           .filter((todo) => this.group(todo) === group)
-          .sort((a, b) => a.orderIndex - b.orderIndex || due(a) - due(b))
+          // Completed todos sink to the bottom of their group.
+          .sort((a, b) => Number(a.isDone) - Number(b.isDone) || a.orderIndex - b.orderIndex || due(a) - due(b))
       }))
       .filter((entry) => entry.todos.length > 0)
   }

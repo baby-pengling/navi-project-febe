@@ -9,6 +9,7 @@ import { format, formatDate, parseDate } from '@/lib/dates'
 import type {
   ChatMessage,
   ChatSession,
+  CalendarSource,
   DashboardEvent,
   DashboardMail,
   MailDraft,
@@ -277,7 +278,10 @@ export class MailService {
         })
         .catch(() => new Map<string, string>())
       // A refresh keeps the previous names until the new ones arrive.
-      this.labelNames = this.labelNames ? request.then((names) => (names.size ? names : this.labelNames!)) : request
+      // Capture the previous promise: `this.labelNames` is about to point at the new one, and
+      // resolving a promise with itself throws "Chaining cycle detected".
+      const previous = this.labelNames
+      this.labelNames = previous ? request.then((names) => (names.size ? names : previous)) : request
     }
     const page = await this.messages({ cached: options.cached, pageToken: options.pageToken })
     const labels = await this.labelNames
@@ -417,6 +421,11 @@ export class MailService {
     await this.edge.call('PATCH', `mail/topics/${id.toLowerCase()}`, { body: change })
   }
 
+  /// `DELETE /mail/topics/:id`: the topic and its Gmail label go; its mail stays.
+  async deleteTopic(id: string): Promise<void> {
+    await this.edge.call('DELETE', `mail/topics/${id.toLowerCase()}`)
+  }
+
   /// `PATCH /mail/messages/:id/topic {topic_id}`; undefined takes it out of its topic.
   async setTopic(messageID: string, topicID: string | undefined): Promise<void> {
     await this.edge.call('PATCH', `mail/messages/${messageID.toLowerCase()}/topic`, { body: { topic_id: topicID ?? null } })
@@ -460,7 +469,29 @@ interface EventDTO {
   all_day?: boolean | null
   category?: NaviCategory | null
   location?: string | null
+  color?: string | null
+  calendar_id?: string | null
 }
+
+interface CalendarSourceDTO {
+  id: string
+  name: string
+  google_color?: string | null
+  color?: string | null
+  is_overridden?: boolean
+  is_visible?: boolean
+  is_primary?: boolean
+}
+
+const toCalendarSource = (dto: CalendarSourceDTO): CalendarSource => ({
+  id: dto.id,
+  name: dto.name,
+  googleColor: dto.google_color ?? undefined,
+  color: dto.color ?? undefined,
+  isOverridden: dto.is_overridden ?? false,
+  isVisible: dto.is_visible ?? true,
+  isPrimary: dto.is_primary ?? false
+})
 
 const toEvent = (dto: EventDTO): DashboardEvent => ({
   id: dto.id,
@@ -469,7 +500,9 @@ const toEvent = (dto: EventDTO): DashboardEvent => ({
   endAt: parseDate(dto.end_at) ?? new Date(),
   isAllDay: dto.all_day ?? false,
   category: dto.category ?? undefined,
-  location: dto.location ? dto.location : undefined
+  location: dto.location ? dto.location : undefined,
+  color: dto.color ?? undefined,
+  calendarID: dto.calendar_id ?? undefined
 })
 
 /// Accepts both `{event: {...}}` and a bare event.
@@ -482,7 +515,7 @@ const eventBody = (draft: NewEventDraft) => {
     title: draft.title.trim(),
     start_at: draft.startAt,
     end_at: draft.endAt,
-    all_day: false,
+    all_day: draft.isAllDay ?? false,
     location: location || null,
     category_id: draft.category?.id ?? null
   }
@@ -502,6 +535,26 @@ export class CalendarService {
       query: { start: formatDate(start), end: formatDate(end), cached: options.cached ? 'true' : undefined }
     })
     return response.events.map(toEvent)
+  }
+
+  /// `GET /calendar/calendars`: the checked Google calendars with their colors. `scopeMissing`
+  /// means the Google connection predates the calendar-list permission (reconnect to get colors).
+  async calendars(): Promise<{ calendars: CalendarSource[]; scopeMissing: boolean }> {
+    const response = await this.edge.call<{ calendars: CalendarSourceDTO[]; scope_missing?: boolean }>('GET', 'calendar/calendars')
+    return { calendars: response.calendars.map(toCalendarSource), scopeMissing: response.scope_missing ?? false }
+  }
+
+  /// `PATCH /calendar/calendars/:id`: Navi-only settings. `color: null` goes back to Google's
+  /// color; `isVisible` shows or hides the calendar's events.
+  async updateCalendar(id: string, change: { color?: string | null; isVisible?: boolean }): Promise<CalendarSource> {
+    const body: Record<string, unknown> = {}
+    if ('color' in change) body.color = change.color
+    if (change.isVisible !== undefined) body.is_visible = change.isVisible
+    const response = await this.edge.call<{ calendar: CalendarSourceDTO }>('PATCH', `calendar/calendars/${id.toLowerCase()}`, {
+      body,
+      idempotent: true
+    })
+    return toCalendarSource(response.calendar)
   }
 
   /// `DELETE /calendar/events/:id`: removes the event from Google Calendar as well.
@@ -528,11 +581,16 @@ export class CalendarService {
       old.title !== draft.title.trim() ||
       old.startAt.getTime() !== draft.startAt.getTime() ||
       old.endAt.getTime() !== draft.endAt.getTime() ||
-      (old.location ?? '') !== location
+      (old.location ?? '') !== location ||
+      old.isAllDay !== (draft.isAllDay ?? old.isAllDay)
     let event = old
     if (googleFieldsChanged) {
       event = unwrapEvent(
-        await this.edge.call('PATCH', `calendar/events/${id.toLowerCase()}`, { body: eventBody(draft), idempotent: true })
+        // A draft without `isAllDay` (older callers) keeps the event's current kind.
+        await this.edge.call('PATCH', `calendar/events/${id.toLowerCase()}`, {
+          body: { ...eventBody(draft), all_day: draft.isAllDay ?? old.isAllDay },
+          idempotent: true
+        })
       )
     }
     if (old.category?.id !== draft.category?.id) {
@@ -573,7 +631,7 @@ export interface CommandResult {
   errorCode?: string
   /** navi's answer: lead line, then numbered lines. */
   text: string
-  /** Tools Claude ran (`create_todo`, `create_mail_draft`, `propose_calendar_event`). */
+  /** Tools Claude ran (`create_todo`, `create_mail_draft`, `propose_calendar_event`, tag tools). */
   tools: string[]
 }
 

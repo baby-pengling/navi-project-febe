@@ -312,7 +312,7 @@ private struct CalendarOverviewPanels: View {
                                 .foregroundStyle(NaviTheme.grayText)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        ForEach(model.calendarTodos) { todo in
+                        ForEach(model.calendarTodos.doneLast) { todo in
                             TodoItemRow(
                                 todo: todo,
                                 meta: TodoItemRow.dashboardMeta(for: todo),

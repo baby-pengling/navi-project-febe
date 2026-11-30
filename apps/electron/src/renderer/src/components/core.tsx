@@ -348,11 +348,13 @@ export function NaviTextField({ title, value, onChange, isSecure, isRequired, is
 
 /// Figma date/time input: the value reads "2026.09.17  17:00"; clicking opens a date and time
 /// picker in a popover.
-export function NaviDateField({ title, date, onChange, size = 'compact' }: {
+export function NaviDateField({ title, date, onChange, size = 'compact', dateOnly = false }: {
   title: string
   date: Date
   onChange: (date: Date) => void
   size?: FieldSize
+  /** All-day events: pick a day only (no time row; "2026.09.17"). */
+  dateOnly?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => startOfMonth(date))
@@ -376,7 +378,7 @@ export function NaviDateField({ title, date, onChange, size = 'compact' }: {
     <div ref={ref} style={{ position: 'relative', width: '100%', minWidth: 0 }}>
       <button type="button" aria-label={title} aria-expanded={open} onClick={() => { setMonth(startOfMonth(date)); setOpen((v) => !v) }} style={{ width: '100%' }}>
         <NaviFieldBox title={title} size={size}>
-          {NaviDateField.format(date)}
+          {dateOnly ? format(date, 'yyyy.MM.dd') : NaviDateField.format(date)}
         </NaviFieldBox>
       </button>
       {open && (
@@ -390,13 +392,13 @@ export function NaviDateField({ title, date, onChange, size = 'compact' }: {
             {['일', '월', '화', '수', '목', '금', '토'].map((label) => <span key={label} style={{ ...F.body(10), color: T.grayText, padding: 4 }}>{label}</span>)}
             {days.map((day) => <button key={day.toISOString()} type="button" aria-label={format(day, 'yyyy년 M월 d일')} onClick={() => setDay(day)} style={{ ...F.body(11, isSameDay(day, date) ? 'bold' : 'regular'), color: isSameDay(day, date) ? T.purple : day.getMonth() === month.getMonth() ? T.ink : T.graySecondary, background: isSameDay(day, date) ? T.lavender : 'transparent', borderRadius: 5, height: 27, textAlign: 'center' }}>{day.getDate()}</button>)}
           </div>
-          <HStack spacing={5}>
+          {!dateOnly && <HStack spacing={5}>
             <span style={{ ...F.body(11), color: T.grayText, flex: 1 }}>시간</span>
             <select aria-label="시" value={hour} onChange={(e) => setTime((Number(e.target.value) % 12) + (isPM ? 12 : 0), date.getMinutes())} style={timeSelectStyle}>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{String(i + 1).padStart(2, '0')}</option>)}</select>
             <span>:</span>
             <select aria-label="분" value={date.getMinutes()} onChange={(e) => setTime(date.getHours(), Number(e.target.value))} style={timeSelectStyle}>{Array.from({ length: 60 }, (_, i) => <option key={i} value={i}>{String(i).padStart(2, '0')}</option>)}</select>
             <select aria-label="오전 오후" value={isPM ? 'PM' : 'AM'} onChange={(e) => setTime((date.getHours() % 12) + (e.target.value === 'PM' ? 12 : 0), date.getMinutes())} style={timeSelectStyle}><option>AM</option><option>PM</option></select>
-          </HStack>
+          </HStack>}
           <button type="button" onClick={() => setOpen(false)} style={{ ...F.body(12, 'semibold'), color: T.onPrimary, background: T.purple, borderRadius: 7, padding: 7, textAlign: 'center' }}>적용</button>
         </div>
       )}

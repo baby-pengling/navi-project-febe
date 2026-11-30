@@ -2,7 +2,7 @@ import { Observable } from '@/lib/observable'
 import { addDays, addMinutes, addMonths, format, isSameDay, isToday, startOfDay, startOfMonth, startOfWeek } from '@/lib/dates'
 import type { TodoStore } from '@/data/backend'
 import { edgeMessage, type EdgeServices, type PrepCriteria } from '@/data/edge'
-import type { DashboardEvent, DashboardTodo, NaviCategory, NewEventDraft, PrepSuggestion } from '@/data/types'
+import type { CalendarSource, DashboardEvent, DashboardTodo, NaviCategory, NewEventDraft, PrepSuggestion } from '@/data/types'
 import type { TodoTabModel } from './todo'
 
 export type CalendarMode = 'week' | 'month'
@@ -27,13 +27,17 @@ const sameMonth = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a
 /// prep dialogs. Calendar categories come from Supabase; todos made from events from the todo
 /// tab's model; events from the `calendar` Edge Function; weekly prep from `todo-ai`.
 export class CalendarTabModel extends Observable {
-  mode: CalendarMode = 'week'
+  mode: CalendarMode = 'month'
   /** The selected day (week strip / month cell). */
   selectedDay = startOfDay(new Date())
   panel: CalendarPanel = { kind: 'overview' }
   searchText = ''
   events: DashboardEvent[] = []
   categories: { category: NaviCategory; isVisible: boolean }[] = []
+  /** The user's checked Google calendars and their colors ("내 캘린더"). */
+  calendars: CalendarSource[] = []
+  /** The Google connection lacks the calendar-list permission, so colors are unknown. */
+  calendarsNeedReconnect = false
   criteria: PrepCriteria = { mail: true, incompleteTodos: true, relatedTodos: true, userPattern: true }
   suggestions: PrepSuggestion[] = []
   errorMessage: string | null = null
@@ -69,8 +73,57 @@ export class CalendarTabModel extends Observable {
       this.errorMessage = '캘린더 카테고리를 불러오지 못했어요.'
     }
     this.changed()
+    void this.loadCalendars()
     await this.loadEvents(true)
     await this.todoModel.load()
+  }
+
+  async loadCalendars(): Promise<void> {
+    const service = this.services?.calendar
+    if (!service) return
+    try {
+      const { calendars, scopeMissing } = await service.calendars()
+      this.calendars = calendars
+      this.calendarsNeedReconnect = scopeMissing
+      this.changed()
+    } catch {
+      // Colors are a nicety; events still load without them.
+    }
+  }
+
+  /// Navi-only calendar color (`null` = back to Google's). Events pick it up on the next sync,
+  /// which this starts right away.
+  setCalendarColor(id: string, color: string | null): Promise<void> {
+    return this.updateCalendar(id, { color }, (c) => ({ ...c, color: color ?? c.googleColor, isOverridden: color !== null }))
+  }
+
+  /// Navi-only show/hide of one Google calendar. Hiding is instant; showing refetches its events.
+  toggleCalendar(id: string): Promise<void> {
+    const old = this.calendars.find((c) => c.id === id)
+    if (!old) return Promise.resolve()
+    return this.updateCalendar(id, { isVisible: !old.isVisible }, (c) => ({ ...c, isVisible: !old.isVisible }))
+  }
+
+  private async updateCalendar(
+    id: string,
+    change: { color?: string | null; isVisible?: boolean },
+    optimistic: (calendar: CalendarSource) => CalendarSource
+  ): Promise<void> {
+    const service = this.services?.calendar
+    const old = this.calendars.find((c) => c.id === id)
+    if (!service || !old) return
+    this.calendars = this.calendars.map((c) => (c.id === id ? optimistic(c) : c))
+    this.changed()
+    try {
+      const saved = await service.updateCalendar(id, change)
+      this.calendars = this.calendars.map((c) => (c.id === id ? saved : c))
+      this.changed()
+      await this.loadEvents(true)
+    } catch (error) {
+      this.calendars = this.calendars.map((c) => (c.id === id ? old : c))
+      this.errorMessage = edgeMessage(error) ?? '캘린더 설정을 저장하지 못했어요.'
+      this.changed()
+    }
   }
 
   /// Loads the selected month's grid (plus the surrounding weeks), then warms the months on
@@ -196,10 +249,12 @@ export class CalendarTabModel extends Observable {
   /// Events in visible categories matching the search.
   eventsOn(day: Date): DashboardEvent[] {
     const hidden = new Set(this.categories.filter((c) => !c.isVisible).map((c) => c.category.id))
+    const hiddenCalendars = new Set(this.calendars.filter((c) => !c.isVisible).map((c) => c.id))
     const query = this.searchText.trim().toLowerCase()
     return this.events
       .filter((e) => isSameDay(e.startAt, day))
       .filter((e) => !e.category || !hidden.has(e.category.id))
+      .filter((e) => !e.calendarID || !hiddenCalendars.has(e.calendarID))
       .filter((e) => !query || e.title.toLowerCase().includes(query))
       .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
   }
@@ -222,7 +277,7 @@ export class CalendarTabModel extends Observable {
   }
 
   draft(event: DashboardEvent): NewEventDraft {
-    return { title: event.title, category: event.category, startAt: event.startAt, endAt: event.endAt, location: event.location ?? '' }
+    return { title: event.title, category: event.category, startAt: event.startAt, endAt: event.endAt, location: event.location ?? '', isAllDay: event.isAllDay }
   }
 
   /// `POST calendar/events`; without a backend the event stays local.
@@ -235,7 +290,7 @@ export class CalendarTabModel extends Observable {
           title: draft.title.trim(),
           startAt: draft.startAt,
           endAt: draft.endAt,
-          isAllDay: false,
+          isAllDay: draft.isAllDay ?? false,
           category: draft.category,
           location: location || undefined
         }
@@ -258,6 +313,7 @@ export class CalendarTabModel extends Observable {
           category: draft.category,
           startAt: draft.startAt,
           endAt: draft.endAt,
+          isAllDay: draft.isAllDay ?? old.isAllDay,
           location: location || undefined
         }
     this.events = this.events.map((e) => (e.id === id ? updated : e))
@@ -295,6 +351,15 @@ export class CalendarTabModel extends Observable {
       this.set('errorMessage', '카테고리 표시 설정을 저장하지 못했어요.')
       await this.load()
     })
+  }
+
+  /// Renames / recolors a calendar category (Navi-only tag); tagged events show it at once.
+  async updateCategory(id: string, name: string, color: string): Promise<void> {
+    const updated = { id, name: name.trim(), color }
+    await this.store?.updateCalendarCategory(id, { name: updated.name, color })
+    this.categories = this.categories.map((c) => (c.category.id === id ? { ...c, category: updated } : c))
+    this.events = this.events.map((e) => (e.category?.id === id ? { ...e, category: updated } : e))
+    this.changed()
   }
 
   async addCategory(name: string, color: string): Promise<void> {

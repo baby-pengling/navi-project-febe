@@ -318,7 +318,7 @@ function MailOrganizeRow({ model, message }: { model: MailTabModel; message: Mai
   )
 }
 
-/// "주제 관리": every topic with its mail count; rename in place, hide or show its tab.
+/// "주제 관리": every topic with its mail count; rename in place, hide or show its tab, or delete it.
 function TopicsPanel({ model, onClose }: { model: MailTabModel; onClose: () => void }) {
   const active = new Set(model.activeTopics.map((t) => t.id))
   const groups: { title: string; topics: MailTopic[] }[] = [
@@ -330,7 +330,7 @@ function TopicsPanel({ model, onClose }: { model: MailTabModel; onClose: () => v
     <Pane spacing={14} padding="15px 20px">
       <NaviPanelHeader title="주제 관리" onClose={onClose} />
       <span style={{ ...F.body(11, 'light'), color: T.grayText, lineHeight: 1.5 }}>
-        AI가 메일함을 보고 진행 중인 일을 주제로 묶었어요. 이름을 바꾸거나 탭에서 숨길 수 있어요. 메일을 다른 주제로 옮기려면 메일을 열고 주제를 고르세요.
+        AI가 메일함을 보고 진행 중인 일을 주제로 묶었어요. 주제는 Gmail 라벨로도 붙어요. 이름을 바꾸거나 숨기거나 삭제할 수 있어요. 메일을 다른 주제로 옮기려면 메일을 열고 주제를 고르세요.
       </span>
       <VStack spacing={16} className="scroll" style={{ flex: 1, minHeight: 0 }}>
         {groups.filter((g) => g.topics.length).map((group) => (
@@ -346,30 +346,98 @@ function TopicsPanel({ model, onClose }: { model: MailTabModel; onClose: () => v
 
 function TopicRow({ model, topic }: { model: MailTabModel; topic: MailTopic }) {
   const [name, setName] = useState(topic.name)
+  const [isConfirmingDelete, setConfirmingDelete] = useState(false)
+  const [isDeleting, setDeleting] = useState(false)
   useEffect(() => setName(topic.name), [topic.name])
   const commit = () => {
     if (name.trim() && name.trim() !== topic.name) void model.renameTopic(topic.id, name)
     else setName(topic.name)
   }
+  const remove = async () => {
+    setDeleting(true)
+    if (!(await model.deleteTopic(topic.id))) {
+      setDeleting(false)
+      setConfirmingDelete(false)
+    }
+  }
+  // Confirming keeps the row's shape: the name stays, the actions turn into the question.
   return (
-    <HStack spacing={8} style={{ padding: '6px 10px', background: T.itemBackground, borderRadius: 8 }}>
-      <input
-        value={name}
-        aria-label={`${topic.name} 이름`}
-        maxLength={40}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur()
-          if (e.key === 'Escape') setName(topic.name)
-        }}
-        style={{ ...F.body(12, 'bold'), color: topic.isHidden ? T.grayText : T.ink, flex: 1, minWidth: 0 }}
-      />
-      <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap' }}>
-        메일 {topic.messageCount}통{topic.lastMessageAt ? ` · ${MailTabModel.listTime(topic.lastMessageAt)}` : ''}
-      </span>
-      <NaviPillButton title={topic.isHidden ? '다시 보이기' : '숨기기'} onClick={() => void model.setTopicHidden(topic.id, !topic.isHidden)} />
-    </HStack>
+    <VStack
+      spacing={4}
+      style={{
+        padding: '6px 6px 6px 10px',
+        background: isConfirmingDelete ? T.redLight : T.itemBackground,
+        borderRadius: 8,
+        transition: 'background 0.15s ease',
+        opacity: isDeleting ? 0.6 : 1
+      }}
+    >
+      <HStack spacing={8} style={{ minHeight: 28 }}>
+        <input
+          value={name}
+          aria-label={`${topic.name} 이름`}
+          maxLength={40}
+          readOnly={isConfirmingDelete}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur()
+            if (e.key === 'Escape') setName(topic.name)
+          }}
+          style={{ ...F.body(12, 'bold'), color: topic.isHidden ? T.grayText : T.ink, flex: 1, minWidth: 0, background: 'transparent' }}
+        />
+        {isConfirmingDelete ? (
+          <>
+            <span style={{ ...F.body(11, 'medium'), color: T.red, whiteSpace: 'nowrap' }}>삭제할까요?</span>
+            <SmallTextButton title="취소" color={T.grayText} disabled={isDeleting} onClick={() => setConfirmingDelete(false)} />
+            <SmallTextButton title={isDeleting ? '삭제 중…' : '삭제'} color={T.cardWhite} background={T.red} disabled={isDeleting} onClick={() => void remove()} />
+          </>
+        ) : (
+          <>
+            <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap' }}>
+              메일 {topic.messageCount}통{topic.lastMessageAt ? ` · ${MailTabModel.listTime(topic.lastMessageAt)}` : ''}
+            </span>
+            <SmallTextButton title={topic.isHidden ? '보이기' : '숨기기'} color={T.purple} onClick={() => void model.setTopicHidden(topic.id, !topic.isHidden)} />
+            <button
+              type="button"
+              aria-label={`${topic.name} 삭제`}
+              title="주제 삭제"
+              onClick={() => setConfirmingDelete(true)}
+              className="topic-delete"
+              style={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: 6, color: T.grayText }}
+            >
+              <NaviIcon name="IconTrash" size={14} />
+            </button>
+          </>
+        )}
+      </HStack>
+      {isConfirmingDelete && (
+        <span style={{ ...F.body(10), color: T.grayText, paddingRight: 4 }}>
+          메일 {topic.messageCount}통은 그대로 남고, Navi가 만든 Gmail 라벨만 지워져요.
+        </span>
+      )}
+    </VStack>
+  )
+}
+
+/// Small text action for dense rows (topic list): no border, tinted on hover.
+function SmallTextButton({ title, color, background, disabled, onClick }: {
+  title: string
+  color: string
+  background?: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="hover-dim"
+      style={{ ...F.body(11, 'bold'), color, background: background ?? 'transparent', padding: '4px 10px', borderRadius: 6, whiteSpace: 'nowrap', flexShrink: 0, opacity: disabled ? 0.6 : 1 }}
+    >
+      {title}
+    </button>
   )
 }
 
@@ -403,8 +471,13 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
       </VStack>
       <HStack spacing={16} align="stretch" style={{ flex: 1, minHeight: 0 }}>
         <VStack spacing={6} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          {/* The message shows at once; if its conversation turns out longer, the view switches to it. */}
-          {thread.length > 1 ? <ConversationView model={model} thread={thread} focusID={message.id} /> : <SingleMessage model={model} message={message} />}
+          {/* Shown once the conversation (and, for a lone message, its full body) has loaded, so the
+              inbox's plain-text copy never flashes before the real view. Newest message open, like Gmail. */}
+          {model.isLoadingThread(message) || (thread.length <= 1 && !model.isBodyLoaded(message.id))
+            ? <div className="body-wait" style={{ flex: 1, minHeight: 0 }}><NaviLoadingStatus message="메일을 여는 중…" compact /></div>
+            : thread.length > 1
+              ? <ConversationView key={thread[0].id} model={model} thread={thread} />
+              : <SingleMessage model={model} message={message} />}
         </VStack>
         {/* AI column: summary, suggested todo and reply draft beside the body, so the body keeps its height. */}
         {(hasInsight || isLoadingInsight) && (
@@ -485,31 +558,50 @@ function MailDetailPanel({ model, message }: { model: MailTabModel; message: Mai
 const MAIL_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:">`
 
 /// Evens out HTML mail: one font, one text size, left-aligned, images and tables kept inside
-/// the pane. Headings stay a little larger so structure survives. Added after the mail's own
-/// styles, so it wins over them.
+/// the pane. Headings stay a little larger so structure survives. It goes before the mail (so
+/// the first paint is already even, no flash) and its selectors are specific enough
+/// (`body:not(#a):not(#b)`) to beat the mail's own styles anyway.
+const B = 'body:not(#navi-a):not(#navi-b)'
 const MAIL_READABLE_CSS = `<style>
-html, body { margin: 0 !important; padding: 2px 4px 16px !important; background: #fff !important; }
-body, body * {
+html { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+${B} { margin: 0 !important; padding: 2px 4px 16px !important; background: #fff !important; color: #19191C; word-break: keep-all; overflow-wrap: anywhere; }
+${B}, ${B} * {
   font-family: -apple-system, 'Apple SD Gothic Neo', 'Pretendard', 'Segoe UI', sans-serif !important;
   font-size: 13px !important;
   line-height: 1.65 !important;
   letter-spacing: normal !important;
   text-align: left !important;
 }
-body { color: #19191C; word-break: keep-all; overflow-wrap: anywhere; }
-body h1, body h1 * { font-size: 17px !important; font-weight: 700 !important; }
-body h2, body h2 *, body h3, body h3 * { font-size: 15px !important; font-weight: 700 !important; }
-body h4, body h4 *, body h5, body h5 *, body h6, body h6 * { font-size: 13px !important; font-weight: 700 !important; }
-body h1, body h2, body h3, body h4, body p { margin: 0 0 10px !important; }
-body img { max-width: 100% !important; height: auto !important; }
-body table { max-width: 100% !important; }
-body pre { white-space: pre-wrap !important; }
-body a { color: #7165FF !important; }
+${B} h1, ${B} h1 * { font-size: 17px !important; font-weight: 700 !important; }
+${B} h2, ${B} h2 *, ${B} h3, ${B} h3 * { font-size: 15px !important; font-weight: 700 !important; }
+${B} h4, ${B} h4 *, ${B} h5, ${B} h5 *, ${B} h6, ${B} h6 * { font-size: 13px !important; font-weight: 700 !important; }
+${B} h1, ${B} h2, ${B} h3, ${B} h4, ${B} p { margin: 0 0 10px !important; }
+${B} img { max-width: 100% !important; height: auto !important; }
+${B} table { max-width: 100% !important; }
+${B} pre { white-space: pre-wrap !important; }
+${B} a { color: #7165FF !important; }
 </style>`
 
-/// The iframe document for an HTML mail body; `readable` adds MAIL_READABLE_CSS.
+/// The iframe document for an HTML mail body; `readable` adds MAIL_READABLE_CSS up front.
 function mailDocument(html: string, readable: boolean): string {
-  return `${MAIL_CSP}${html}${readable ? MAIL_READABLE_CSS : ''}`
+  return `${MAIL_CSP}${readable ? MAIL_READABLE_CSS : ''}${html}`
+}
+
+/// Sandboxed HTML mail that appears once its document has loaded (no half-painted frame).
+function MailFrame({ title, html, readable, height }: { title: string; html: string; readable: boolean; height?: number }) {
+  const [isLoaded, setLoaded] = useState(false)
+  const doc = mailDocument(html, readable)
+  useEffect(() => setLoaded(false), [doc])
+  return (
+    <iframe
+      title={title}
+      sandbox="allow-popups"
+      referrerPolicy="no-referrer"
+      srcDoc={doc}
+      onLoad={() => setLoaded(true)}
+      style={{ width: '100%', height: height ?? '100%', minHeight: height ? undefined : 240, border: 0, background: T.cardWhite, opacity: isLoaded ? 1 : 0, transition: 'opacity 0.15s ease' }}
+    />
+  )
 }
 
 const isMyMail = (model: MailTabModel, item: MailMessage) => item.sender.email.toLowerCase() === model.senderAddress.toLowerCase()
@@ -560,57 +652,63 @@ function SingleMessage({ model, message }: { model: MailTabModel; message: MailM
         <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap', marginLeft: 6 }}>{MailTabModel.longDate(message.receivedAt)}</span>
       </HStack>
       <div className="scroll selectable" style={{ flex: 1, minWidth: 0, minHeight: 0, ...F.body(13), color: T.ink, lineHeight: 1.65, overflowWrap: 'anywhere' }}>
-        {message.bodyHtml ? <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={mailDocument(message.bodyHtml, !showOriginal)} style={{ width: '100%', height: '100%', minHeight: 240, border: 0, background: T.cardWhite }} /> : <MailBody text={message.body} />}
+        {message.bodyHtml ? <MailFrame title={`${message.subject} 원본 메일`} html={message.bodyHtml} readable={!showOriginal} /> : <MailBody text={message.body} />}
       </div>
     </VStack>
   )
 }
 
-/// A conversation as one scrolling column, oldest first (like Gmail): the open message and the
-/// newest one are expanded at their natural height, the rest are one-line rows that expand in
-/// place. Runs of three or more collapsed messages fold into "N개 더 보기".
-function ConversationView({ model, thread, focusID }: { model: MailTabModel; thread: MailMessage[]; focusID: string }) {
-  const [expanded, setExpanded] = useState(() => new Set([focusID, thread[thread.length - 1].id]))
+/// A conversation like Gmail: only the newest message is open. Long conversations show the
+/// first message, a count bubble for the ones in between, then the last two; the bubble lists
+/// every message. Any collapsed row opens in place, and an open header collapses again.
+function ConversationView({ model, thread }: { model: MailTabModel; thread: MailMessage[] }) {
+  const last = thread[thread.length - 1]
+  // Only what the user changed is stored, so the newest message stays open even when the full
+  // conversation loads after the first render (which shows just the inbox's copies).
+  const [opened, setOpened] = useState<Set<string>>(() => new Set())
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
   const [unfolded, setUnfolded] = useState(false)
-  const focusRef = useRef<HTMLDivElement>(null)
+  const lastRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    focusRef.current?.scrollIntoView({ block: 'start' })
-  }, [])
+    lastRef.current?.scrollIntoView({ block: 'start' })
+  }, [last.id])
+  const isOpen = (id: string) => opened.has(id) || (id === last.id && !closed.has(id))
   const toggle = (id: string) => {
-    const next = new Set(expanded)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    setExpanded(next)
-  }
-
-  // Fold each run of 3+ collapsed messages down to its first and last, with a count between.
-  const rows: ReactNode[] = []
-  let index = 0
-  while (index < thread.length) {
-    let end = index
-    while (end < thread.length && !expanded.has(thread[end].id)) end++
-    const run = thread.slice(index, end)
-    if (!unfolded && run.length >= 3) {
-      rows.push(<ThreadRow key={run[0].id} model={model} message={run[0]} onClick={() => toggle(run[0].id)} />)
-      rows.push(
-        <button key={`fold-${run[0].id}`} type="button" onClick={() => setUnfolded(true)} className="hover-dim" style={{ ...F.body(11, 'medium'), color: T.grayText, padding: '6px 10px', textAlign: 'left', borderBottom: `1px solid ${T.borderLight}`, flexShrink: 0 }}>
-          ··· 메일 {run.length - 2}개 더 보기
-        </button>
-      )
-      rows.push(<ThreadRow key={run[run.length - 1].id} model={model} message={run[run.length - 1]} onClick={() => toggle(run[run.length - 1].id)} />)
+    const without = (set: Set<string>) => new Set([...set].filter((item) => item !== id))
+    if (isOpen(id)) {
+      setOpened(without(opened))
+      if (id === last.id) setClosed(new Set([...closed, id]))
     } else {
-      run.forEach((item) => rows.push(<ThreadRow key={item.id} model={model} message={item} onClick={() => toggle(item.id)} />))
+      setClosed(without(closed))
+      setOpened(new Set([...opened, id]))
     }
-    if (end < thread.length) {
-      const item = thread[end]
-      rows.push(
-        <div key={item.id} ref={item.id === focusID ? focusRef : undefined}>
+  }
+  // Gmail folds only when it saves at least two rows: first, [n], second-to-last, last.
+  const folded = !unfolded && thread.length >= 5 ? new Set(thread.slice(1, -2).map((m) => m.id)) : new Set<string>()
+
+  const rows: ReactNode[] = []
+  thread.forEach((item, index) => {
+    if (folded.has(item.id)) {
+      if (index === 1) rows.push(<FoldBubble key="fold" count={folded.size} onClick={() => setUnfolded(true)} />)
+      return
+    }
+    rows.push(
+      isOpen(item.id) ? (
+        <div key={item.id} ref={item.id === last.id ? lastRef : undefined}>
           <ConversationMessage model={model} message={item} onCollapse={() => toggle(item.id)} />
         </div>
+      ) : (
+        <ThreadRow
+          key={item.id}
+          model={model}
+          message={item}
+          // The fold's double line already separates it from the bubble below.
+          divider={!(folded.size > 0 && index === 0)}
+          onClick={() => toggle(item.id)}
+        />
       )
-    }
-    index = end + 1
-  }
+    )
+  })
   return (
     <VStack spacing={0} className="scroll" style={{ flex: 1, minHeight: 0 }}>
       {rows}
@@ -618,20 +716,48 @@ function ConversationView({ model, thread, focusID }: { model: MailTabModel; thr
   )
 }
 
-/// One collapsed message: who, a one-line snippet, and when. Expands in place.
-function ThreadRow({ model, message, onClick }: { model: MailTabModel; message: MailMessage; onClick: () => void }) {
+/// Gmail's folded-messages marker: the count in a circle on a double line across the
+/// conversation. On hover the count turns into an unfold icon.
+function FoldBubble({ count, onClick }: { count: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="fold-row"
+      aria-label={`메일 ${count}통 더 보기`}
+      title={`메일 ${count}통 더 보기`}
+      style={{ position: 'relative', display: 'flex', alignItems: 'center', height: 46, padding: '0 6px', flexShrink: 0 }}
+    >
+      <span aria-hidden style={{ position: 'absolute', left: 0, right: 0, top: 'calc(50% - 2.5px)', height: 4, borderTop: `1px solid ${T.borderLight}`, borderBottom: `1px solid ${T.borderLight}` }} />
+      <span
+        className="fold-bubble"
+        style={{ ...F.body(11, 'medium'), position: 'relative', color: T.grayText, background: T.cardWhite, border: `1px solid ${T.border}`, borderRadius: '50%', width: 30, height: 30, display: 'grid', placeItems: 'center' }}
+      >
+        <span className="fold-count">{count}</span>
+        <span className="fold-icon"><NaviIcon name="IconUnfold" size={15} /></span>
+      </span>
+    </button>
+  )
+}
+
+/// One collapsed message, Gmail-style: sender over a one-line snippet, time on the right.
+function ThreadRow({ model, message, divider = true, onClick }: { model: MailTabModel; message: MailMessage; divider?: boolean; onClick: () => void }) {
   const name = senderLabel(model, message)
   return (
     <button
       type="button"
       onClick={onClick}
-      className="hover-dim"
-      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 6px', borderBottom: `1px solid ${T.borderLight}`, textAlign: 'left', flexShrink: 0 }}
+      className="thread-row"
+      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 6px', borderBottom: divider ? `1px solid ${T.borderLight}` : 'none', textAlign: 'left', flexShrink: 0 }}
     >
-      <Avatar name={name} isMine={isMyMail(model, message)} size={22} />
-      <span style={{ ...F.body(11, 'bold'), color: T.ink, whiteSpace: 'nowrap', width: 110, overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{name}</span>
-      <span className="truncate" style={{ ...F.body(11), color: T.grayText, flex: 1, minWidth: 0 }}>{splitQuoted(mailSnippet(message)).main}</span>
-      <span style={{ ...F.body(10), color: T.graySecondary, flexShrink: 0 }}>{MailTabModel.listTime(message.receivedAt)}</span>
+      <Avatar name={name} isMine={isMyMail(model, message)} />
+      <VStack spacing={2} style={{ flex: 1, minWidth: 0 }}>
+        <HStack spacing={8}>
+          <span className="truncate" style={{ ...F.body(12, 'bold'), color: T.ink, flex: 1, minWidth: 0 }}>{name}</span>
+          <span style={{ ...F.body(10), color: T.graySecondary, flexShrink: 0 }}>{MailTabModel.listTime(message.receivedAt)}</span>
+        </HStack>
+        <span className="truncate" style={{ ...F.body(11), color: T.grayText }}>{splitQuoted(mailSnippet(message)).main}</span>
+      </VStack>
     </button>
   )
 }
@@ -656,7 +782,7 @@ function ConversationMessage({ model, message, onCollapse }: { model: MailTabMod
         <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap', marginLeft: 6 }}>{MailTabModel.longDate(message.receivedAt)}</span>
       </HStack>
       {showOriginal && message.bodyHtml ? (
-        <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={mailDocument(message.bodyHtml, false)} style={{ width: '100%', height: 420, border: 0, background: T.cardWhite }} />
+        <MailFrame title={`${message.subject} 원본 메일`} html={message.bodyHtml} readable={false} height={420} />
       ) : (
         <div className="selectable" style={{ ...F.body(13), color: T.ink, lineHeight: 1.65, overflowWrap: 'anywhere', paddingLeft: 37 }}>
           <MailBody text={main || message.body} />
@@ -666,7 +792,7 @@ function ConversationMessage({ model, message, onCollapse }: { model: MailTabMod
                 {showQuoted ? '이전 내용 숨기기' : '··· 이전 내용 보기'}
               </button>
               {showQuoted && (
-                <div style={{ ...F.body(12), color: T.grayText, borderLeft: `2px solid ${T.border}`, paddingLeft: 10 }}>
+                <div style={{ ...F.body(12), color: T.grayText }}>
                   <MailBody text={quoted} />
                 </div>
               )}
@@ -697,14 +823,57 @@ function splitQuoted(text: string): { main: string; quoted?: string } {
   return main ? { main, quoted: text.slice(cut).trim() } : { main: text }
 }
 
+interface QuoteNode { children: (string[] | QuoteNode)[] }
+
+/// Mail text where lines starting with ">" are quoted earlier mail (one ">" per level, as the
+/// server writes Gmail's nested blockquotes). Each level is indented with its own left line,
+/// so every earlier message reads as its own block.
 function MailBody({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/)
-  return <VStack spacing={5}>
+  const root: QuoteNode = { children: [] }
+  const stack = [root]
+  for (const line of text.replace(/\n{3,}/g, '\n\n').split(/\r?\n/)) {
+    const depth = line.match(/^>+/)?.[0].length ?? 0
+    const content = depth ? line.slice(depth).replace(/^ /, '') : line
+    while (stack.length - 1 < depth) {
+      const node: QuoteNode = { children: [] }
+      stack[stack.length - 1].children.push(node)
+      stack.push(node)
+    }
+    while (stack.length - 1 > depth) stack.pop()
+    const children = stack[stack.length - 1].children
+    const tail = children[children.length - 1]
+    if (Array.isArray(tail)) tail.push(content)
+    else children.push([content])
+  }
+  return <QuoteBlock node={root} />
+}
+
+function QuoteBlock({ node }: { node: QuoteNode }) {
+  return <>
+    {node.children.map((child, index) => Array.isArray(child)
+      ? <MailLines key={index} lines={trimBlank(child)} />
+      : <div key={index} style={{ borderLeft: `2px solid ${T.border}`, paddingLeft: 12, margin: '4px 0 6px' }}><QuoteBlock node={child} /></div>)}
+  </>
+}
+
+/// Blank lines at a quote's edges would only pad the indented block.
+function trimBlank(lines: string[]): string[] {
+  let start = 0
+  let end = lines.length
+  while (start < end && !lines[start].trim()) start++
+  while (end > start && !lines[end - 1].trim()) end--
+  return lines.slice(start, end)
+}
+
+function MailLines({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  // Lines sit back to back like Gmail; an empty line is one line tall (the blank between paragraphs).
+  return <VStack spacing={0}>
     {lines.map((line, index) => {
       const heading = line.match(/^#{1,6}\s+(.+)/)
       const content = heading?.[1] ?? line
       const pieces = content.split(/(\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/\S+|\*\*[^*]+\*\*)/g)
-      return <div key={index} style={{ minHeight: line ? undefined : 8, fontWeight: heading ? 700 : undefined, fontSize: heading ? 15 : undefined }}>
+      return <div key={index} style={{ minHeight: line ? undefined : '1.65em', fontWeight: heading ? 700 : undefined, fontSize: heading ? 15 : undefined }}>
         {pieces.map((piece, pieceIndex) => {
           const markdownLink = piece.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/)
           const rawURL = piece.match(/^https?:\/\/\S+$/)
