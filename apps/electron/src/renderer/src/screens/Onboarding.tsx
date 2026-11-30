@@ -132,7 +132,7 @@ function AppearanceSelection({ store, onNext }: { store: SessionStore; onNext: (
       setSaving(false)
     }
   }
-  return <NaviCard>
+  return <NaviCard wide>
     <VStack spacing={22}>
       <VStack spacing={8} align="center"><span style={{ ...F.title(25), color: T.ink }}>나만의 navi 만들기</span><Subtitle>원하는 모양과 색을 골라 주세요. 설정에서 언제든 바꿀 수 있어요.</Subtitle></VStack>
       <AppearancePicker value={appearance} onChange={setAppearance} />
@@ -672,7 +672,7 @@ function ServiceRow({ title, logo, isSelected, disabled, onClick }: {
 // MARK: - Shared building blocks
 
 /// A fixed-width (≤400pt) card centered in the window (Figma "Welcome modal").
-function NaviCard({ children }: { children: ReactNode }) {
+function NaviCard({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="scroll" style={{ height: '100%', background: T.background }}>
       <div
@@ -684,7 +684,7 @@ function NaviCard({ children }: { children: ReactNode }) {
           padding: '24px 0'
         }}
       >
-        <div style={{ width: 'min(400px, max(calc(100% - 48px), 260px))', padding: '0 10px' }}>{children}</div>
+        <div style={{ width: wide ? 'min(1200px, calc(100% - 48px))' : 'min(400px, max(calc(100% - 48px), 260px))', padding: '0 10px' }}>{children}</div>
       </div>
     </div>
   )

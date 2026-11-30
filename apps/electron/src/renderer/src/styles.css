@@ -265,6 +265,25 @@ textarea::placeholder {
   opacity: 0.85;
 }
 
+.appearance-picker { width: 100%; min-width: 0; container-type: inline-size; }
+.appearance-picker-layout { display: grid; gap: 18px; min-width: 0; }
+.appearance-picker-preview { display: flex; align-items: center; justify-content: center; min-height: 178px; border-radius: 16px; }
+.appearance-picker-options { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.appearance-picker-shapes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.appearance-picker-shapes button { min-width: 0; min-height: 72px; padding: 5px 2px; border: 2px solid; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.appearance-picker-textures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.appearance-picker-colors { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@container (min-width: 700px) {
+  .appearance-picker-layout { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 22px; }
+  .appearance-picker-preview { align-self: start; min-height: 240px; }
+  .appearance-picker-shapes { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+}
+
+@container (min-width: 1050px) {
+  .appearance-picker-layout { grid-template-columns: 220px minmax(0, 1fr); }
+  .appearance-picker-shapes { grid-template-columns: repeat(13, minmax(0, 1fr)); }
+}
 /* Mail: conversation rows and the topic list's delete icon. */
 .thread-row { transition: background 0.12s ease; }
 .thread-row:hover { background: #F4F3FA; }
