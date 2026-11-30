@@ -1,6 +1,8 @@
 export const SHAPES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'] as const
 export type AgentShape = typeof SHAPES[number]
 const LEGACY_SHAPES: Record<string, AgentShape> = { dome: 'A', cloud: 'B', square: 'C', bean: 'D', star: 'E' }
+export const TEXTURES = ['basic', 'jelly', 'fluffy', 'glow', 'clay', 'ice', 'gem', 'icecream', 'knit', 'donut', 'metal', 'balloon'] as const
+export type AgentTexture = typeof TEXTURES[number]
 
 export const COLOR_PAIRS = [
   { id: 'purple', main: '#7165FF', primary: '#7165FF', dot: '#D5FF63' },
@@ -12,8 +14,8 @@ export const COLOR_PAIRS = [
   { id: 'teal', main: '#006C63', primary: '#006C63', dot: '#FF756B' }
 ] as const
 export type AgentColor = typeof COLOR_PAIRS[number]['id']
-export type AgentAppearance = { shape: AgentShape; color: AgentColor }
-export const DEFAULT_APPEARANCE: AgentAppearance = { shape: 'A', color: 'purple' }
+export type AgentAppearance = { shape: AgentShape; color: AgentColor; texture: AgentTexture }
+export const DEFAULT_APPEARANCE: AgentAppearance = { shape: 'A', color: 'purple', texture: 'basic' }
 
 export function hasSavedAppearance(metadata: Record<string, unknown> | undefined): boolean {
   return (SHAPES.some((shape) => shape === metadata?.navi_agent_shape) || typeof metadata?.navi_agent_shape === 'string' && metadata.navi_agent_shape in LEGACY_SHAPES)
@@ -23,7 +25,8 @@ export function hasSavedAppearance(metadata: Record<string, unknown> | undefined
 export function readAppearance(metadata: Record<string, unknown> | undefined): AgentAppearance {
   const shape = SHAPES.find((value) => value === metadata?.navi_agent_shape) ?? LEGACY_SHAPES[String(metadata?.navi_agent_shape)] ?? DEFAULT_APPEARANCE.shape
   const color = COLOR_PAIRS.find((value) => value.id === metadata?.navi_agent_color)?.id ?? DEFAULT_APPEARANCE.color
-  return { shape, color }
+  const texture = TEXTURES.find((value) => value === metadata?.navi_agent_texture) ?? DEFAULT_APPEARANCE.texture
+  return { shape, color, texture }
 }
 
 export function applyAppearance(appearance: AgentAppearance): void {
@@ -41,5 +44,6 @@ export function applyAppearance(appearance: AgentAppearance): void {
   root.style.setProperty('--navi-dot-soft', soft(pair.dot, 0.38))
   root.style.setProperty('--navi-selected', soft(pair.primary, 0.07))
   root.dataset.naviShape = appearance.shape
+  root.dataset.naviTexture = appearance.texture
   root.dispatchEvent(new Event('navi-appearance-change'))
 }

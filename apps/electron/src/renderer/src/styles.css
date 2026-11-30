@@ -1,6 +1,15 @@
 @import './fonts/fonts.css';
 
 .navi-shape-letter { fill: var(--mascot-main); stroke: var(--mascot-main); }
+.navi-shape-overlay { pointer-events: none; }
+.navi-texture-fluffy .navi-shape-letter { filter: drop-shadow(0 0 3px var(--mascot-main)); }
+.navi-texture-glow .navi-shape-letter { filter: drop-shadow(0 0 8px var(--mascot-main)) drop-shadow(0 0 4px var(--mascot-main)); }
+.navi-texture-clay .navi-shape-letter { filter: drop-shadow(2px 3px 2px rgb(0 0 0 / .2)); }
+.navi-texture-ice .navi-shape-letter { opacity: .76; filter: drop-shadow(0 1px 2px rgb(125 211 255 / .9)); }
+.navi-texture-gem .navi-shape-letter { filter: drop-shadow(2px 2px 0 rgb(0 0 0 / .3)); }
+.navi-texture-icecream .navi-shape-letter { filter: drop-shadow(0 3px 1px rgb(0 0 0 / .13)); }
+.navi-texture-metal .navi-shape-letter { filter: drop-shadow(1px 2px 1px rgb(0 0 0 / .4)); }
+.navi-texture-balloon .navi-shape-letter { filter: drop-shadow(0 3px 3px rgb(0 0 0 / .2)); }
 
 .navi-mascot.shape-current { animation: navi-idle 3.2s ease-in-out infinite; }
 .navi-mascot.navi-bounce { animation: navi-bounce 0.52s cubic-bezier(.22,.8,.28,1.15); }

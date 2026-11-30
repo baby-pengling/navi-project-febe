@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { F, T, naviHex, wash } from '@/lib/theme'
-import { DEFAULT_APPEARANCE, SHAPES, type AgentShape } from '@/lib/appearance'
+import { DEFAULT_APPEARANCE, SHAPES, TEXTURES, type AgentShape, type AgentTexture } from '@/lib/appearance'
 import { addDays, addMonths, format, isSameDay, startOfMonth, startOfWeek } from '@/lib/dates'
 import type { NaviCategory } from '@/data/types'
 
@@ -55,20 +55,25 @@ export function NaviLogoMark({ width }: { width: number }) {
   </svg>
 }
 
-export function NaviMascot({ width, shape, main, dot }: { width: number; shape?: AgentShape; main?: string; dot?: string }) {
+export function NaviMascot({ width, shape, texture, main, dot }: { width: number; shape?: AgentShape; texture?: AgentTexture; main?: string; dot?: string }) {
   const mascotRef = useRef<SVGSVGElement>(null)
   const eyesRef = useRef<SVGGElement>(null)
+  const uid = useId().replace(/:/g, '')
   const [currentShape, setCurrentShape] = useState<AgentShape>(() => {
     const stored = document.documentElement.dataset.naviShape
     return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
   })
+  const [currentTexture, setCurrentTexture] = useState<AgentTexture>(() => TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
 
   useEffect(() => {
-    if (shape) return
-    const update = () => setCurrentShape(SHAPES.find((item) => item === document.documentElement.dataset.naviShape) ?? DEFAULT_APPEARANCE.shape)
+    if (shape && texture) return
+    const update = () => {
+      if (!shape) setCurrentShape(SHAPES.find((item) => item === document.documentElement.dataset.naviShape) ?? DEFAULT_APPEARANCE.shape)
+      if (!texture) setCurrentTexture(TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+    }
     document.documentElement.addEventListener('navi-appearance-change', update)
     return () => document.documentElement.removeEventListener('navi-appearance-change', update)
-  }, [shape])
+  }, [shape, texture])
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -103,8 +108,24 @@ export function NaviMascot({ width, shape, main, dot }: { width: number; shape?:
     element.classList.add('navi-bounce')
   }
 
-  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label="navi 캐릭터" className="navi-mascot shape-current" viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
-    <text className="navi-shape-letter" x="58" y="80" textAnchor="middle" fontFamily="Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif" fontSize="78" fontWeight="900" strokeWidth="12" strokeLinejoin="round" paintOrder="stroke fill">{shape ?? currentShape}</text>
+  const material = texture ?? currentTexture
+  const letter = shape ?? currentShape
+  const letterProps = { x: 58, y: 80, textAnchor: 'middle' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 78, fontWeight: 900, strokeWidth: 12, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
+  const gradient = ['jelly', 'ice', 'gem', 'metal', 'balloon'].includes(material)
+  const pattern = ['fluffy', 'clay', 'icecream', 'knit', 'donut'].includes(material)
+  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
+    <defs>
+      <linearGradient id={`${uid}-shine`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="white" stopOpacity={material === 'metal' ? .75 : .5}/><stop offset=".25" stopColor="white" stopOpacity="0"/><stop offset=".62" stopColor="black" stopOpacity={material === 'gem' ? .25 : .14}/><stop offset=".85" stopColor="white" stopOpacity={material === 'metal' ? .8 : .24}/><stop offset="1" stopColor="black" stopOpacity=".16"/>
+      </linearGradient>
+      <pattern id={`${uid}-texture`} patternUnits="userSpaceOnUse" width={material === 'knit' ? 8 : 13} height={material === 'knit' ? 8 : 13}>
+        {material === 'knit' ? <path d="M1 1q3 6 6 0M1 5q3 6 6 0" fill="none" stroke="white" strokeOpacity=".6" strokeWidth="1"/> : material === 'donut' ? <><path d="M2 3l4 2M8 10l3-2" stroke="#fff4b9" strokeWidth="1.6" strokeLinecap="round"/><path d="M9 2l-2 2" stroke="#f7a1ce" strokeWidth="1.6" strokeLinecap="round"/></> : material === 'icecream' ? <><circle cx="3" cy="4" r="1.5" fill="white" fillOpacity=".65"/><circle cx="10" cy="10" r="1" fill="#ffb0ba"/></> : <><circle cx="3" cy="3" r={material === 'fluffy' ? 2 : 1} fill="white" fillOpacity=".38"/><circle cx="9" cy="9" r="1.6" fill="black" fillOpacity=".1"/></>}
+      </pattern>
+    </defs>
+    <g className="navi-mascot-body">
+      <text className="navi-shape-letter" {...letterProps}>{letter}</text>
+      {(gradient || pattern) && <text className="navi-shape-overlay" {...letterProps} style={{ fill: gradient ? `url(#${uid}-shine)` : `url(#${uid}-texture)`, stroke: 'none' }}>{letter}</text>}
+    </g>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
       <circle cx="41" cy="47" r="6" fill="#19191C"/><circle cx="71" cy="47" r="6" fill="#19191C"/>
