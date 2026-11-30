@@ -1,17 +1,6 @@
 @import './fonts/fonts.css';
 
-.navi-shape { display: none; fill: var(--mascot-main); }
-.navi-mascot.shape-dome .navi-shape-dome,
-.navi-mascot.shape-cloud .navi-shape-cloud,
-.navi-mascot.shape-square .navi-shape-square,
-.navi-mascot.shape-bean .navi-shape-bean,
-.navi-mascot.shape-star .navi-shape-star,
-:root:not([data-navi-shape]) .navi-mascot.shape-current .navi-shape-dome,
-:root[data-navi-shape='dome'] .navi-mascot.shape-current .navi-shape-dome,
-:root[data-navi-shape='cloud'] .navi-mascot.shape-current .navi-shape-cloud,
-:root[data-navi-shape='square'] .navi-mascot.shape-current .navi-shape-square,
-:root[data-navi-shape='bean'] .navi-mascot.shape-current .navi-shape-bean,
-:root[data-navi-shape='star'] .navi-mascot.shape-current .navi-shape-star { display: block; }
+.navi-shape-letter { fill: var(--mascot-main); stroke: var(--mascot-main); }
 
 .navi-mascot.shape-current { animation: navi-idle 3.2s ease-in-out infinite; }
 .navi-mascot.navi-bounce { animation: navi-bounce 0.52s cubic-bezier(.22,.8,.28,1.15); }

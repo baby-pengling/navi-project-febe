@@ -2,7 +2,6 @@ import { F, T } from '@/lib/theme'
 import { COLOR_PAIRS, SHAPES, type AgentAppearance } from '@/lib/appearance'
 import { HStack, NaviMascot, VStack } from './core'
 
-const SHAPE_NAMES = { dome: '돔', cloud: '구름', square: '사각형', bean: '콩', star: '별' }
 const COLOR_NAMES = { purple: '보라', coral: '코랄', blue: '파랑', mint: '민트', yellow: '노랑', pink: '분홍', teal: '청록' }
 
 export function AppearancePicker({ value, onChange }: { value: AgentAppearance; onChange: (value: AgentAppearance) => void }) {
@@ -13,9 +12,9 @@ export function AppearancePicker({ value, onChange }: { value: AgentAppearance; 
     </HStack>
     <VStack spacing={8}>
       <span style={{ ...F.title(14), color: T.ink }}>모양 선택</span>
-      <HStack spacing={6} style={{ justifyContent: 'space-between' }}>
-        {SHAPES.map((shape) => <button key={shape} type="button" aria-label={`${SHAPE_NAMES[shape]} 모양`} aria-pressed={value.shape === shape} onClick={() => onChange({ ...value, shape })} style={{ flex: 1, minWidth: 0, padding: '8px 2px', borderRadius: 10, border: `2px solid ${value.shape === shape ? pair.main : T.border}`, background: value.shape === shape ? T.cardWhite : T.itemBackground, display: 'flex', justifyContent: 'center' }}><NaviMascot width={48} shape={shape} main={pair.main} dot={pair.dot} /></button>)}
-      </HStack>
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
+        {SHAPES.map((shape) => <button key={shape} type="button" aria-label={`${shape} 모양`} aria-pressed={value.shape === shape} onClick={() => onChange({ ...value, shape })} style={{ minWidth: 0, padding: '7px 2px', borderRadius: 10, border: `2px solid ${value.shape === shape ? pair.main : T.border}`, background: value.shape === shape ? T.cardWhite : T.itemBackground, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}><NaviMascot width={42} shape={shape} main={pair.main} dot={pair.dot} /><span style={{ ...F.body(10, 'bold'), color: T.grayText }}>{shape}</span></button>)}
+      </div>
     </VStack>
     <VStack spacing={8}>
       <span style={{ ...F.title(14), color: T.ink }}>색상 선택</span>
