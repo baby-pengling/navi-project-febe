@@ -3,7 +3,6 @@ import { F, T, naviHex, wash } from '@/lib/theme'
 import { DEFAULT_APPEARANCE, SHAPES, TEXTURES, type AgentShape, type AgentTexture } from '@/lib/appearance'
 import { addDays, addMonths, format, isSameDay, startOfMonth, startOfWeek } from '@/lib/dates'
 import type { NaviCategory } from '@/data/types'
-import { FurMascot3D } from './FurMascot3D'
 
 // Port of DesignSystem/NaviComponents.swift.
 
@@ -69,7 +68,6 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
   })
   const [currentTexture, setCurrentTexture] = useState<AgentTexture>(() => TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
-  const [, setAppearanceVersion] = useState(0)
   const requestedShape = shape ?? currentShape
   const [displayShape, setDisplayShape] = useState<AgentShape>(requestedShape)
   const [morphing, setMorphing] = useState(false)
@@ -91,7 +89,6 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     const update = () => {
       if (!shape) setCurrentShape(SHAPES.find((item) => item === document.documentElement.dataset.naviShape) ?? DEFAULT_APPEARANCE.shape)
       if (!texture) setCurrentTexture(TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
-      setAppearanceVersion((version) => version + 1)
     }
     document.documentElement.addEventListener('navi-appearance-change', update)
     return () => document.documentElement.removeEventListener('navi-appearance-change', update)
@@ -132,13 +129,6 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
 
   const material = texture ?? currentTexture
   const letter = displayShape
-  if (material === 'fluffy') {
-    const rootStyle = getComputedStyle(document.documentElement)
-    const primaryColor = main?.startsWith('#') ? main : rootStyle.getPropertyValue('--navi-mascot-main').trim() || '#7165FF'
-    const secondaryColor = dot?.startsWith('#') ? dot : rootStyle.getPropertyValue('--navi-dot').trim() || '#D5FF63'
-    const shapeIndex = letter.charCodeAt(0) - 65
-    return <FurMascot3D width={width} height={width * 100 / 120} shape={shapeIndex % 3 === 0 ? 'blob' : shapeIndex % 3 === 1 ? 'round' : 'tall'} primaryColor={primaryColor} secondaryColor={secondaryColor} />
-  }
   const narrowLetterPath = NARROW_LETTER_PATHS[letter]
   const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>

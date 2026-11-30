@@ -1,7 +1,7 @@
 export const SHAPES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'] as const
 export type AgentShape = typeof SHAPES[number]
 const LEGACY_SHAPES: Record<string, AgentShape> = { dome: 'A', cloud: 'B', square: 'C', bean: 'D', star: 'E' }
-export const TEXTURES = ['basic', 'glow', 'fluffy', 'metal', 'balloon'] as const
+export const TEXTURES = ['basic', 'glow', 'metal', 'balloon'] as const
 export type AgentTexture = typeof TEXTURES[number]
 
 export const COLOR_PAIRS = [
