@@ -8,9 +8,12 @@ import type { NaviCategory } from '@/data/types'
 
 const iconURLs = import.meta.glob<string>('../assets/icons/*.svg', { eager: true, import: 'default', query: '?url' })
 const CUSTOM_LETTER_PATHS: Partial<Record<AgentShape, string>> = {
-  I: 'M27 15 C20 15 17 20 17 27 C17 34 21 38 28 38 L30 38 L30 67 L28 67 C20 67 16 73 16 80 C16 88 23 92 31 92 L87 92 C95 92 102 88 102 80 C102 73 98 67 90 67 L88 67 L88 38 L90 38 C97 38 101 34 101 27 C101 20 97 15 90 15 Z',
+  A: 'M58 9 C72 9 84 17 91 30 L103 54 C111 69 104 84 91 91 C79 97 67 91 58 85 C49 92 36 97 24 91 C10 83 9 67 17 52 L30 28 C37 16 46 9 58 9 Z',
+  I: 'M57 10 H63 C79 10 88 21 88 36 V66 C88 83 78 93 62 93 H58 C42 93 32 83 32 66 V36 C32 21 42 10 57 10 Z',
   J: 'M35 12 H83 C96 12 104 22 104 34 C104 44 98 49 91 54 V68 C91 86 78 95 57 95 H37 C23 95 16 87 16 76 C16 65 23 57 35 54 V48 C23 48 16 40 16 30 C16 20 24 12 35 12 Z',
   L: 'M41 8 C58 8 70 20 70 37 V42 C87 43 97 55 97 71 C97 84 87 92 73 92 H35 C21 92 13 82 13 68 V37 C13 20 25 8 41 8 Z',
+  T: 'M33 12 H87 C102 12 109 23 109 35 C109 47 102 55 91 58 H88 V77 C88 89 79 95 67 95 H53 C41 95 32 89 32 77 V58 H29 C18 55 11 47 11 35 C11 23 18 12 33 12 Z',
+  Y: 'M19 12 C31 3 47 6 58 17 C70 6 87 3 100 12 C112 21 114 37 105 52 L87 70 V79 C87 90 78 96 66 96 H50 C38 96 31 89 31 78 V67 L14 50 C4 35 7 21 19 12 Z',
   Z: 'M34 14 H83 C96 14 104 24 104 36 C104 46 98 53 88 61 L83 65 C95 66 103 74 103 83 C103 92 95 96 83 96 H34 C21 96 16 88 16 78 C16 67 21 60 32 51 L38 46 H34 C22 46 16 39 16 30 C16 21 23 14 34 14 Z'
 }
 
@@ -163,7 +166,7 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     </g>
     {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
     {material === 'balloon' && <ellipse cx="39" cy="31" rx="12" ry="4" fill="white" opacity=".4" transform="rotate(-20 39 31)" mask={`url(#${uid}-body)`} pointerEvents="none" />}
-    <g transform={letter === 'L' ? 'translate(-17 0)' : undefined}>
+    <g transform={letter === 'L' ? 'translate(-17 0)' : letter === 'A' ? 'translate(0 -6)' : letter === 'I' || letter === 'T' || letter === 'Y' ? 'translate(0 -8)' : undefined}>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
       <circle cx="41" cy="47" r="6" fill="#19191C"/><circle cx="71" cy="47" r="6" fill="#19191C"/>
