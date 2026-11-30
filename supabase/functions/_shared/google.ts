@@ -95,6 +95,9 @@ export class Google {
       if (response.status === 404) {
         throw new HttpError(404, "GOOGLE_NOT_FOUND", "Google에서 항목을 찾을 수 없어요.");
       }
+      if (response.status === 410) {
+        throw new HttpError(404, "GOOGLE_GONE", "Google에서 이미 삭제된 항목이에요.");
+      }
       throw new HttpError(502, "GOOGLE_API_ERROR", "Google 서버와 통신하지 못했어요. 잠시 후 다시 시도해 주세요.");
     }
     return (text ? JSON.parse(text) : undefined) as T;

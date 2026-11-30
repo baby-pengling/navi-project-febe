@@ -174,3 +174,69 @@ export const TODO_SUGGEST_TOOL: Tool = {
     required: ["suggestions"],
   },
 };
+
+// MARK: Mail organization (type + topic)
+
+export const MAIL_TYPES = ["reply_needed", "request", "schedule", "info", "newsletter", "notification"] as const;
+export type MailType = typeof MAIL_TYPES[number];
+
+export const MAIL_CLASSIFY_SYSTEM = `${PERSONA}
+
+받은 메일 목록을 정리해. 각 메일에 "유형" 하나를 붙이고, 지금 진행 중인 일과 관련된 메일이면 "주제"로 묶어. 결과는 텍스트로 쓰지 말고 반드시 mail_classification 도구로 보내.
+
+## 유형 (메일마다 정확히 하나)
+- reply_needed: 사용자에게 직접 질문하거나 회신을 기다리는 메일
+- request: 제출·작성·결재·확인 등 사용자가 해야 할 일을 요청하는 메일 (회신 자체보다 행동이 핵심)
+- schedule: 미팅·면접·행사·마감일 등 날짜와 시간이 핵심인 안내
+- info: 공지·결과 발표·접수 확인처럼 읽고 알아두면 되는 정보
+- newsletter: 구독 뉴스레터·홍보·광고
+- notification: 결제·로그인·배송·시스템 알림처럼 자동 발송된 메일
+
+## 주제
+- 주제는 여러 단계로 이어지는 "진행 중인 일" 하나야. 예: 지원·채용 과정, 프로젝트, 수업·과제, 행사 준비, 대회 참가, 구매·여행 준비.
+- 먼저 "기존 주제"에 들어갈 수 있는지 봐. 같은 일이면 보낸 사람이 달라도 같은 주제야. 기존 주제의 이름을 바꾸거나 비슷한 주제를 새로 만들지 마.
+- 새 주제는 같은 일에 관한 메일이 2통 이상이거나, 한 통이라도 앞으로 이어질 과정(예: 지원서 접수 확인)이 분명할 때만 만들어.
+- 뉴스레터·광고·일회성 알림은 주제로 묶지 마 (topic 생략).
+- 주제 이름은 사용자가 탭에서 바로 알아볼 수 있게 짧은 한국어 명사구로 (12자 이내, 예: "카이리 지원", "창업경진대회", "IBEL 학부연구생"). 기관·프로그램 고유명사는 메일에 쓰인 그대로.
+- description은 어떤 메일이 이 주제에 속하는지 한 문장으로.
+- "같은 대화" 표시가 있는 메일은 같은 주제로 묶어. "대화의 기존 주제"가 있으면 그 주제를 그대로 써.
+
+## 출력
+- messages: 입력의 모든 메일에 대해 하나씩. index는 입력 번호 그대로.
+- topic에는 기존 주제 키(T1, T2 …)나 이번에 만든 새 주제 키(N1, N2 …)를 써. 주제가 없으면 생략.
+- new_topics: 이번에 새로 만든 주제만.`;
+
+export const CLASSIFY_TOOL: Tool = {
+  name: "mail_classification",
+  description: "메일 유형과 주제 분류 결과",
+  input_schema: {
+    type: "object",
+    properties: {
+      new_topics: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            key: { type: "string", description: "N1, N2 …" },
+            name: { type: "string" },
+            description: { type: "string" },
+          },
+          required: ["key", "name", "description"],
+        },
+      },
+      messages: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            index: { type: "integer" },
+            type: { type: "string", enum: [...MAIL_TYPES] },
+            topic: { type: "string", description: "T1 … (기존) 또는 N1 … (새 주제). 없으면 생략" },
+          },
+          required: ["index", "type"],
+        },
+      },
+    },
+    required: ["new_topics", "messages"],
+  },
+};

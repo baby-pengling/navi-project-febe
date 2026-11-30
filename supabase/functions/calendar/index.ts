@@ -4,9 +4,12 @@
 //   GET   /calendar/briefing/today
 //   POST  /calendar/events {title, start_at, end_at, all_day, location, category_id} → {event}
 //   PATCH /calendar/events/:id (same fields, all optional) → {event}
+//   DELETE /calendar/events/:id → 204 (deletes it in Google Calendar too)
+//   `cached=true` on GET /events answers from the cache without calling Google, so the app can
+//   draw a month at once and then refresh it.
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { check, HttpError, json, match, requireUUID, serve } from "../_shared/http.ts";
+import { check, empty, HttpError, json, match, requireUUID, serve } from "../_shared/http.ts";
 import { Google, googleFor, mapLimit } from "../_shared/google.ts";
 import { addDays, dayIn, startOfDay, userTimezone } from "../_shared/time.ts";
 
@@ -57,6 +60,9 @@ serve("calendar", async ({ req, url, route, user, admin, body }) => {
       throw new HttpError(422, "INVALID_RANGE", "조회 기간을 확인해 주세요.");
     }
     const includeHidden = url.searchParams.get("include_hidden") === "true";
+    if (url.searchParams.get("cached") === "true") {
+      return json({ events: await cachedEvents(admin, user.id, start, end, includeHidden) });
+    }
     const tz = await userTimezone(admin, user.id);
     return json({ events: await listEvents(admin, user.id, tz, start, end, includeHidden) });
   }
@@ -79,13 +85,24 @@ serve("calendar", async ({ req, url, route, user, admin, body }) => {
     return json({ event: await present(admin, user.id, row) }, 201);
   }
 
+  if (method === "DELETE" && (params = match(route, "events/:id"))) {
+    const existing = await cachedEvent(admin, user.id, params.id);
+    const google = await googleFor(admin, user.id);
+    try {
+      await google.request(
+        "DELETE",
+        `${CALENDAR}/calendars/${encodeURIComponent(existing.google_calendar_id)}/events/${encodeURIComponent(existing.google_event_id)}`,
+      );
+    } catch (error) {
+      // Already gone in Google (404, or 410 for an event deleted earlier): just drop the cache row.
+      if (!(error instanceof HttpError && (error.code === "GOOGLE_NOT_FOUND" || error.code === "GOOGLE_GONE"))) throw error;
+    }
+    check(await admin.from("calendar_events_cache").delete().eq("user_id", user.id).eq("id", existing.id));
+    return empty(204);
+  }
+
   if (method === "PATCH" && (params = match(route, "events/:id"))) {
-    const existing = check(
-      await admin.from("calendar_events_cache")
-        .select("id, google_calendar_id, google_event_id, category_id, payload")
-        .eq("user_id", user.id).eq("id", requireUUID(params.id, "일정")).maybeSingle(),
-    ) as CacheRow | null;
-    if (!existing) throw new HttpError(404, "EVENT_NOT_FOUND", "일정을 찾을 수 없어요.");
+    const existing = await cachedEvent(admin, user.id, params.id);
 
     const input = await body<EventInput>();
     const tz = await userTimezone(admin, user.id);
@@ -115,7 +132,7 @@ async function listEvents(
   includeHidden: boolean,
 ) {
   const google = await googleFor(admin, userId);
-  const calendars = await visibleCalendars(google);
+  const [calendars, categories] = await Promise.all([visibleCalendars(google, userId), categoriesById(admin, userId)]);
   const perCalendar = await mapLimit(calendars, 5, async (calendarId) => {
     const query = new URLSearchParams({
       timeMin: start.toISOString(),
@@ -128,20 +145,75 @@ async function listEvents(
       `${CALENDAR}/calendars/${encodeURIComponent(calendarId)}/events?${query}`,
     );
     const items = (response.items ?? []).filter((event) => event.status !== "cancelled");
-    return cache(admin, userId, calendarId, items, tz);
+    const rows = await cache(admin, userId, calendarId, items, tz);
+    await pruneDeleted(admin, userId, calendarId, start, end, rows, items.length === 250);
+    return rows;
   });
 
-  const categories = await categoriesById(admin, userId);
   return perCalendar.flat()
     .filter((row) => includeHidden || !row.category_id || categories.get(row.category_id)?.is_visible !== false)
     .sort((a, b) => a.payload.start_at.localeCompare(b.payload.start_at))
     .map((row) => presentWith(row, categories));
 }
 
+/// Cached events overlapping [start, end), without calling Google.
+async function cachedEvents(admin: SupabaseClient, userId: string, start: Date, end: Date, includeHidden: boolean) {
+  const [rows, categories] = await Promise.all([
+    admin.from("calendar_events_cache")
+      .select("id, google_calendar_id, google_event_id, category_id, payload")
+      .eq("user_id", userId)
+      .lt("payload->>start_at", end.toISOString())
+      .gt("payload->>end_at", start.toISOString())
+      .order("payload->>start_at")
+      .limit(1000),
+    categoriesById(admin, userId),
+  ]);
+  return ((check(rows) ?? []) as CacheRow[])
+    .filter((row) => includeHidden || !row.category_id || categories.get(row.category_id)?.is_visible !== false)
+    .map((row) => presentWith(row, categories));
+}
+
+/// Drops cache rows in [start, end) that Google no longer returned (deleted or moved out in
+/// Google Calendar), so the cached view never shows ghosts. Skipped when Google's page was full,
+/// since then the answer may be incomplete.
+async function pruneDeleted(
+  admin: SupabaseClient,
+  userId: string,
+  calendarId: string,
+  start: Date,
+  end: Date,
+  kept: CacheRow[],
+  truncated: boolean,
+) {
+  if (truncated) return;
+  let query = admin.from("calendar_events_cache").delete()
+    .eq("user_id", userId).eq("google_calendar_id", calendarId)
+    .lt("payload->>start_at", end.toISOString())
+    .gt("payload->>end_at", start.toISOString());
+  if (kept.length) query = query.not("id", "in", `(${kept.map((row) => row.id).join(",")})`);
+  check(await query);
+}
+
+async function cachedEvent(admin: SupabaseClient, userId: string, id: string): Promise<CacheRow> {
+  const row = check(
+    await admin.from("calendar_events_cache")
+      .select("id, google_calendar_id, google_event_id, category_id, payload")
+      .eq("user_id", userId).eq("id", requireUUID(id, "일정")).maybeSingle(),
+  ) as CacheRow | null;
+  if (!row) throw new HttpError(404, "EVENT_NOT_FOUND", "일정을 찾을 수 없어요.");
+  return row;
+}
+
+/// The calendar list changes rarely; keep it per worker for a few minutes so month navigation
+/// doesn't pay for it every time.
+const calendarLists = new Map<string, { ids: string[]; expiresAt: number }>();
+
 /// The calendars checked in the user's Google Calendar list (always including primary).
 /// Reading the list needs a calendar-list scope the app doesn't request (`calendar.events` only
 /// covers events), so without it this falls back to the primary calendar.
-async function visibleCalendars(google: Google): Promise<string[]> {
+async function visibleCalendars(google: Google, userId: string): Promise<string[]> {
+  const cached = calendarLists.get(userId);
+  if (cached && cached.expiresAt > Date.now()) return cached.ids;
   let response: { items?: { id: string; primary?: boolean; selected?: boolean }[] };
   try {
     response = await google.get(`${CALENDAR}/users/me/calendarList?minAccessRole=reader`);
@@ -152,7 +224,9 @@ async function visibleCalendars(google: Google): Promise<string[]> {
   const ids = (response.items ?? [])
     .filter((calendar) => calendar.primary || calendar.selected)
     .map((calendar) => (calendar.primary ? "primary" : calendar.id));
-  return ids.includes("primary") ? ids : ["primary", ...ids];
+  const result = ids.includes("primary") ? ids : ["primary", ...ids];
+  calendarLists.set(userId, { ids: result, expiresAt: Date.now() + 5 * 60_000 });
+  return result;
 }
 
 /// Upserts events into the cache and returns their rows. `categoryId` is only written when

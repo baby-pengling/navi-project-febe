@@ -1,5 +1,7 @@
 // mail: Gmail through `mail_messages_cache`. The app only sees the cache's internal UUIDs.
-//   GET   /mail/messages?filter=all|starred|label&label_id=&q=
+//   GET   /mail/messages?filter=all|starred|label&label_id=&q=&cached=&page_token=
+//         → {messages, next_page_token}  (list rows carry no body_html; `cached=true` answers
+//         from the cache without Gmail; `topic_ids=a,b` answers a topic's mail from the cache)
 //   GET   /mail/messages/:id
 //   PATCH /mail/messages/:id/star-state {starred} → 204
 //   PATCH /mail/messages/:id/read-state {read}    → 204
@@ -7,6 +9,11 @@
 //   GET   /mail/briefing?date=YYYY-MM-DD   (important/unread mail of that day; no LLM yet)
 //   GET   /mail/drafts, POST /mail/drafts, PATCH /mail/drafts/:id, POST /mail/drafts/:id/send
 //   GET   /mail/messages/:id/summary   (Claude; cached per message in mail_message_summaries)
+//   Organization (organize.ts): every message carries mail_type / topic_id (null until classified)
+//   POST  /mail/classify                → {labels, topics, remaining}   (Claude, new inbox mail only)
+//   GET   /mail/topics                  → {topics}
+//   PATCH /mail/topics/:id {name?, hidden?} → 204
+//   PATCH /mail/messages/:id/topic {topic_id|null} → 204
 
 import { decodeBase64Url } from "jsr:@std/encoding@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -16,10 +23,14 @@ import { createDraft, type Draft, type DraftInput, mimeMessage, validDraft } fro
 import { addDays, dayIn, isDay, startOfDay, userTimezone } from "../_shared/time.ts";
 import { structured } from "../_shared/llm.ts";
 import { MAIL_SUMMARY_SYSTEM, SUMMARY_TOOL, SUMMARY_VERSION } from "../_shared/prompts.ts";
+import { classifyPending, listTopics, setMessageTopic, updateTopic, withLabels } from "./organize.ts";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const PAGE_SIZE = 30;
 const BODY_LIMIT = 20_000;
+/// Bumped when body decoding changes; cached rows from an older decoder are fetched again.
+/// 2: UTF-8 first, then the declared charset (fixes UTF-8 mail labeled euc-kr).
+const DECODER_VERSION = 2;
 
 /// What the cache keeps per message (`mail_messages_cache.payload`).
 interface CachedMail {
@@ -33,6 +44,7 @@ interface CachedMail {
   received_at: string;
   message_id_header: string | null;
   references: string | null;
+  decoder?: number;
 }
 
 interface GmailPart {
@@ -60,9 +72,40 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
     const labelId = url.searchParams.get("label_id");
     const q = url.searchParams.get("q")?.trim();
     const labelIds = filter === "starred" ? ["STARRED"] : filter === "label" && labelId ? [labelId] : ["INBOX"];
+    const topicIds = url.searchParams.get("topic_ids");
+    if (topicIds) {
+      const ids = topicIds.split(",").filter(Boolean).slice(0, 50).map((id) => requireUUID(id, "주제"));
+      return json({ messages: await withLabels(admin, user.id, await topicMessages(admin, user.id, ids)) });
+    }
+    if (url.searchParams.get("cached") === "true" && !q) {
+      return json({ messages: await withLabels(admin, user.id, await cachedMessages(admin, user.id, labelIds)) });
+    }
     const google = await googleFor(admin, user.id);
-    const messages = await listMessages(google, admin, user.id, { labelIds, q });
-    return json({ messages });
+    const page = await listMessages(google, admin, user.id, {
+      labelIds,
+      q,
+      pageToken: url.searchParams.get("page_token") ?? undefined,
+    });
+    return json({ messages: await withLabels(admin, user.id, page.messages), next_page_token: page.nextPageToken });
+  }
+
+  if (method === "POST" && match(route, "classify")) {
+    return json(await classifyPending(admin, user.id));
+  }
+
+  if (method === "GET" && match(route, "topics")) {
+    return json({ topics: await listTopics(admin, user.id) });
+  }
+
+  if (method === "PATCH" && (params = match(route, "topics/:id"))) {
+    await updateTopic(admin, user.id, params.id, await body<{ name?: unknown; hidden?: unknown }>());
+    return empty(204);
+  }
+
+  if (method === "PATCH" && (params = match(route, "messages/:id/topic"))) {
+    const input = await body<{ topic_id?: unknown }>();
+    await setMessageTopic(admin, user.id, params.id, input.topic_id ?? null);
+    return empty(204);
   }
 
   if (method === "GET" && (params = match(route, "messages/:id/thread"))) {
@@ -85,16 +128,28 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
         { onConflict: "user_id,gmail_message_id" },
       ).select("id, gmail_message_id, label_ids, payload"),
     ) ?? [];
-    return json({ messages: rows.map(present).sort((a, b) => a.received_at.localeCompare(b.received_at)) });
+    const presented = rows.map((row) => present(row, true)).sort((a, b) => a.received_at.localeCompare(b.received_at));
+    return json({ messages: await withLabels(admin, user.id, presented) });
   }
 
   if (method === "GET" && (params = match(route, "messages/:id"))) {
     const row = await cachedMessage(admin, user.id, params.id);
-    // Refresh the selected message from Gmail. Older cache entries have only flattened text,
-    // and a detail view must not depend on the inbox list being refreshed first.
-    const google = await googleFor(admin, user.id);
-    const fresh = await google.get<GmailMessage>(`${GMAIL}/messages/${row.gmail_message_id}?format=full`);
-    return json({ ...present(row), body_html: htmlBody(fresh.payload, 1_000_000) });
+    // Rows cached since body_html existed answer at once. Older rows have only flattened text,
+    // so those are fetched from Gmail once and written back.
+    const answer = async (current: CacheRow) => json((await withLabels(admin, user.id, [present(current, true)]))[0]);
+    if ("body_html" in row.payload && row.payload.decoder === DECODER_VERSION) return await answer(row);
+    try {
+      const google = await googleFor(admin, user.id);
+      const fresh = await google.get<GmailMessage>(`${GMAIL}/messages/${row.gmail_message_id}?format=full`);
+      const payload = normalize(fresh);
+      await admin.from("mail_messages_cache").update({ payload, cached_at: new Date().toISOString() })
+        .eq("user_id", user.id).eq("id", row.id);
+      if (payload.body_text !== row.payload.body_text) await forgetSummaries(admin, user.id, [row.id]);
+      return await answer({ ...row, payload });
+    } catch (error) {
+      console.warn("mail detail refresh failed:", error instanceof Error ? error.message : error);
+      return await answer(row);
+    }
   }
 
   if (method === "GET" && (params = match(route, "messages/:id/summary"))) {
@@ -133,7 +188,7 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
     const after = Math.floor(startOfDay(day, tz).getTime() / 1000);
     const before = Math.floor(startOfDay(addDays(day, 1), tz).getTime() / 1000);
     const google = await googleFor(admin, user.id);
-    const messages = await listMessages(google, admin, user.id, {
+    const { messages } = await listMessages(google, admin, user.id, {
       labelIds: ["INBOX"],
       q: `after:${after} before:${before} (is:important OR is:unread)`,
       max: 10,
@@ -198,34 +253,89 @@ async function listMessages(
   google: Google,
   admin: SupabaseClient,
   userId: string,
-  options: { labelIds: string[]; q?: string; max?: number },
+  options: { labelIds: string[]; q?: string; max?: number; pageToken?: string },
 ) {
   const query = new URLSearchParams({ maxResults: String(options.max ?? PAGE_SIZE) });
   options.labelIds.forEach((id) => query.append("labelIds", id));
   if (options.q) query.set("q", options.q);
-  const list = await google.get<{ messages?: { id: string }[] }>(`${GMAIL}/messages?${query}`);
+  if (options.pageToken) query.set("pageToken", options.pageToken);
+  const list = await google.get<{ messages?: { id: string }[]; nextPageToken?: string }>(`${GMAIL}/messages?${query}`);
+  const nextPageToken = list.nextPageToken ?? null;
   const ids = (list.messages ?? []).map((m) => m.id);
-  if (ids.length === 0) return [];
+  if (ids.length === 0) return { messages: [], nextPageToken };
 
-  const messages = await mapLimit(ids, 10, (id) => google.get<GmailMessage>(`${GMAIL}/messages/${id}?format=full`));
-  const rows = check(
-    await admin.from("mail_messages_cache").upsert(
-      messages.map((message) => ({
-        user_id: userId,
-        gmail_message_id: message.id,
-        label_ids: message.labelIds ?? [],
-        payload: normalize(message),
-        cached_at: new Date().toISOString(),
-      })),
-      { onConflict: "user_id,gmail_message_id" },
-    ).select("id, gmail_message_id, label_ids, payload"),
-  ) ?? [];
+  // Message content never changes in Gmail, only labels. Cached messages get a cheap
+  // labels-only fetch; only new ones are downloaded in full.
+  const known = (check(
+    await admin.from("mail_messages_cache").select(LIST_COLUMNS)
+      .eq("user_id", userId).in("gmail_message_id", ids),
+  ) ?? []).map(listRow);
+  const byGmailId = new Map(known.map((row) => [row.gmail_message_id, row]));
+  // Rows decoded by an older decoder are downloaded again, like new mail.
+  const current = (id: string) => byGmailId.get(id)?.payload.decoder === DECODER_VERSION;
+  const newIds = ids.filter((id) => !current(id));
+  const knownIds = ids.filter((id) => current(id));
+  const redecoded = new Map(ids.filter((id) => byGmailId.has(id) && !current(id)).map((id) => [id, byGmailId.get(id)!]));
 
-  const byGmailId = new Map(rows.map((row) => [row.gmail_message_id, row]));
-  return ids.flatMap((id) => {
+  const [fresh, labels] = await Promise.all([
+    mapLimit(newIds, 10, (id) => google.get<GmailMessage>(`${GMAIL}/messages/${id}?format=full`)),
+    mapLimit(knownIds, 10, (id) => google.get<{ id: string; labelIds?: string[] }>(`${GMAIL}/messages/${id}?format=minimal`)),
+  ]);
+
+  const now = new Date().toISOString();
+  if (fresh.length) {
+    const inserted = check(
+      await admin.from("mail_messages_cache").upsert(
+        fresh.map((message) => ({
+          user_id: userId,
+          gmail_message_id: message.id,
+          label_ids: message.labelIds ?? [],
+          payload: normalize(message),
+          cached_at: now,
+        })),
+        { onConflict: "user_id,gmail_message_id" },
+      ).select(LIST_COLUMNS),
+    ) ?? [];
+    for (const row of inserted.map(listRow)) byGmailId.set(row.gmail_message_id, row);
+    // Summaries written from garbled text are dropped so they regenerate from the fixed body.
+    const changed = [...redecoded].filter(([id, old]) => byGmailId.get(id)?.payload.body_text !== old.payload.body_text);
+    await forgetSummaries(admin, userId, changed.map(([, old]) => old.id));
+  }
+  const relabeled = labels.filter((message) => {
+    const row = byGmailId.get(message.id)!;
+    return !sameLabels(row.label_ids, message.labelIds ?? []);
+  });
+  await mapLimit(relabeled, 10, async (message) => {
+    const row = byGmailId.get(message.id)!;
+    row.label_ids = message.labelIds ?? [];
+    await admin.from("mail_messages_cache").update({ label_ids: row.label_ids, cached_at: now })
+      .eq("user_id", userId).eq("id", row.id);
+  });
+
+  const messages = ids.flatMap((id) => {
     const row = byGmailId.get(id);
     return row ? [present(row)] : [];
   });
+  return { messages, nextPageToken };
+}
+
+/// Every cached message in the given topics, newest first (a topic's tab, whatever its age).
+async function topicMessages(admin: SupabaseClient, userId: string, topicIds: string[]) {
+  if (topicIds.length === 0) return [];
+  const labeled = (check(
+    await admin.from("mail_message_labels").select("message_id")
+      .eq("user_id", userId).in("topic_id", topicIds).limit(300),
+  ) ?? []) as { message_id: string }[];
+  const rows: CacheRow[] = [];
+  const ids = labeled.map((row) => row.message_id);
+  for (let start = 0; start < ids.length; start += 100) {
+    const chunk = check(
+      await admin.from("mail_messages_cache").select(LIST_COLUMNS)
+        .eq("user_id", userId).in("id", ids.slice(start, start + 100)),
+    ) ?? [];
+    rows.push(...chunk.map(listRow));
+  }
+  return rows.map((row) => present(row)).sort((a, b) => b.received_at.localeCompare(a.received_at));
 }
 
 interface CacheRow {
@@ -233,6 +343,37 @@ interface CacheRow {
   gmail_message_id: string;
   label_ids: string[];
   payload: CachedMail;
+}
+
+/// List columns: every payload field except the (large) HTML body, read back with `listRow`.
+const LIST_COLUMNS = [
+  "id", "gmail_message_id", "label_ids",
+  "thread_id:payload->>thread_id", "from:payload->from", "to:payload->to", "subject:payload->>subject",
+  "snippet:payload->>snippet", "body_text:payload->>body_text", "received_at:payload->>received_at",
+  "message_id_header:payload->>message_id_header", "references:payload->>references", "decoder:payload->decoder",
+].join(", ");
+
+// deno-lint-ignore no-explicit-any
+function listRow(raw: any): CacheRow {
+  const { id, gmail_message_id, label_ids, ...payload } = raw;
+  return { id, gmail_message_id, label_ids, payload: payload as CachedMail };
+}
+
+const sameLabels = (a: string[], b: string[]) => a.length === b.length && a.every((label) => b.includes(label));
+
+/// The newest cached messages with all of `labelIds`, without calling Gmail.
+async function cachedMessages(admin: SupabaseClient, userId: string, labelIds: string[]) {
+  const rows = check(
+    await admin.from("mail_messages_cache").select(LIST_COLUMNS)
+      .eq("user_id", userId).filter("label_ids", "cs", JSON.stringify(labelIds))
+      .order("payload->>received_at", { ascending: false }).limit(PAGE_SIZE),
+  ) ?? [];
+  return rows.map((raw) => present(listRow(raw)));
+}
+
+async function forgetSummaries(admin: SupabaseClient, userId: string, messageIds: string[]) {
+  if (messageIds.length === 0) return;
+  check(await admin.from("mail_message_summaries").delete().eq("user_id", userId).in("message_id", messageIds));
 }
 
 async function cachedMessage(admin: SupabaseClient, userId: string, id: string): Promise<CacheRow> {
@@ -244,7 +385,8 @@ async function cachedMessage(admin: SupabaseClient, userId: string, id: string):
   return row as CacheRow;
 }
 
-function present(row: CacheRow) {
+/// `withHtml` only for the detail view; list rows stay small.
+function present(row: CacheRow, withHtml = false) {
   const mail = row.payload;
   return {
     id: row.id,
@@ -254,7 +396,7 @@ function present(row: CacheRow) {
     subject: mail.subject,
     snippet: mail.snippet,
     body_text: mail.body_text,
-    body_html: mail.body_html ?? null,
+    ...(withHtml ? { body_html: mail.body_html ?? null } : {}),
     received_at: mail.received_at,
     starred: row.label_ids.includes("STARRED"),
     unread: row.label_ids.includes("UNREAD"),
@@ -291,10 +433,11 @@ function normalize(message: GmailMessage): CachedMail {
     subject: header("Subject"),
     snippet: message.snippet ? decodeEntities(message.snippet) : null,
     body_text: bodyText(message.payload)?.slice(0, BODY_LIMIT) ?? null,
-    body_html: htmlBody(message.payload),
+    body_html: htmlBody(message.payload, 1_000_000),
     received_at: new Date(Number(message.internalDate)).toISOString(),
     message_id_header: header("Message-ID") ?? header("Message-Id"),
     references: header("References"),
+    decoder: DECODER_VERSION,
   };
 }
 
@@ -333,6 +476,13 @@ function decodeText(part: GmailPart): string {
   const contentType = part.headers?.find((header) => header.name.toLowerCase() === "content-type")?.value ?? "";
   const charset = contentType.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] ?? "utf-8";
   const bytes = decodeBase64Url(part.body?.data ?? "");
+  // Many Korean mails declare euc-kr / ks_c_5601-1987 but carry UTF-8 (or Gmail hands back
+  // UTF-8). Valid UTF-8 is almost never accidental, so it wins over the declared charset.
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Not UTF-8: use the declared charset.
+  }
   try {
     return new TextDecoder(charset).decode(bytes);
   } catch {
