@@ -656,7 +656,7 @@ function ServiceRow({ title, logo, isSelected, disabled, onClick }: {
           borderRadius: '50%',
           border: isSelected ? 'none' : `1.5px solid ${T.border}`,
           background: isSelected ? T.purple : 'transparent',
-          color: T.cardWhite,
+          color: T.onPrimary,
           fontSize: 13,
           display: 'flex',
           alignItems: 'center',

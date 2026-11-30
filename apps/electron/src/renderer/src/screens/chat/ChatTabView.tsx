@@ -34,7 +34,7 @@ export function ChatTabView({ model }: { model: ChatTabModel }) {
             className="hover-dim"
             style={{
               ...F.body(12, 'bold'),
-              color: T.cardWhite,
+              color: T.onPrimary,
               background: T.purple,
               borderRadius: 10,
               padding: '10px 0',
@@ -95,7 +95,7 @@ function Messages({ model, session }: { model: ChatTabModel; session: ChatSessio
                 className="selectable"
                 style={{
                   ...F.body(14),
-                  color: T.cardWhite,
+                  color: T.onPrimary,
                   background: T.purple,
                   lineHeight: 1.5,
                   padding: '15px 30px',

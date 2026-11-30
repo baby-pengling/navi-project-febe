@@ -35,7 +35,7 @@ export function App() {
   useEffect(() => window.navi.onDeepLink((url) => store.handleCallback(url)), [store])
 
   const isAuthenticated = store.session !== null
-  useEffect(() => applyAppearance(isAuthenticated ? readAppearance(store.session?.user.user_metadata) : DEFAULT_APPEARANCE), [isAuthenticated, store.session?.user.user_metadata?.navi_agent_shape, store.session?.user.user_metadata?.navi_agent_color])
+  useEffect(() => applyAppearance(isAuthenticated ? readAppearance(store.session?.user.user_metadata) : DEFAULT_APPEARANCE), [isAuthenticated, store.session?.user.user_metadata?.navi_agent_shape, store.session?.user.user_metadata?.navi_agent_color, store.session?.user.user_metadata?.navi_agent_texture])
   const isCompleted = store.onboardingState.isCompleted
   useEffect(() => {
     if (isAuthenticated && isCompleted) setCompleted(true)
