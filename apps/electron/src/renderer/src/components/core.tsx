@@ -7,6 +7,10 @@ import type { NaviCategory } from '@/data/types'
 // Port of DesignSystem/NaviComponents.swift.
 
 const iconURLs = import.meta.glob<string>('../assets/icons/*.svg', { eager: true, import: 'default', query: '?url' })
+const NARROW_LETTER_PATHS: Partial<Record<AgentShape, string>> = {
+  I: 'M27 15 C20 15 17 20 17 27 C17 34 21 38 28 38 L30 38 L30 67 L28 67 C20 67 16 73 16 80 C16 88 23 92 31 92 L87 92 C95 92 102 88 102 80 C102 73 98 67 90 67 L88 67 L88 38 L90 38 C97 38 101 34 101 27 C101 20 97 15 90 15 Z',
+  J: 'M34 15 C26 15 22 20 22 27 C22 34 27 38 34 38 L41 38 C32 45 28 53 28 62 C28 70 35 74 43 74 C51 74 56 69 58 62 C60 70 54 77 44 78 C38 79 33 75 28 75 C21 75 17 80 18 86 C19 93 31 96 44 94 C72 92 92 79 94 57 L94 38 C101 37 105 33 105 26 C105 19 101 15 94 15 Z'
+}
 
 export function asset(name: string): string {
   return iconURLs[`../assets/icons/${name}.svg`] ?? ''
@@ -126,12 +130,15 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
 
   const material = texture ?? currentTexture
   const letter = displayShape
+  const narrowLetterPath = NARROW_LETTER_PATHS[letter]
   const letterProps = { x: 58, y: 87, textAnchor: 'middle' as const, textLength: 70, lengthAdjust: 'spacingAndGlyphs' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 84, fontWeight: 900, strokeWidth: 22, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
     <defs>
       <mask id={`${uid}-body`} maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="100">
-        <text {...letterProps} fill="white" stroke="white">{letter}</text>
-        <ellipse cx="58" cy="51" rx="37" ry="23" fill="white" />
+        {narrowLetterPath ? <path d={narrowLetterPath} fill="white" /> : <>
+          <text {...letterProps} fill="white" stroke="white">{letter}</text>
+          <ellipse cx="58" cy="51" rx="37" ry="23" fill="white" />
+        </>}
       </mask>
       <filter id={`${uid}-fur`} x="-20%" y="-20%" width="140%" height="140%">
         <feTurbulence type="fractalNoise" baseFrequency=".08" numOctaves="3" seed="7" result="fur" />
@@ -157,8 +164,10 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
       </radialGradient>
     </defs>
     <g className="navi-mascot-body" style={{ filter: material === 'fluffy' ? `url(#${uid}-fur)` : undefined }}>
-      <text className="navi-shape-letter" {...letterProps}>{letter}</text>
-      <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
+      {narrowLetterPath ? <path d={narrowLetterPath} fill="var(--mascot-main)" /> : <>
+        <text className="navi-shape-letter" {...letterProps}>{letter}</text>
+        <ellipse cx="58" cy="51" rx="37" ry="23" fill="var(--mascot-main)" />
+      </>}
     </g>
     {material === 'fluffy' && <rect x="0" y="0" width="110" height="100" fill="white" opacity=".15" filter={`url(#${uid}-fur-grain)`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
     {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
