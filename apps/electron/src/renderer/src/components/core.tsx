@@ -64,6 +64,22 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     return SHAPES.find((item) => item === stored) ?? DEFAULT_APPEARANCE.shape
   })
   const [currentTexture, setCurrentTexture] = useState<AgentTexture>(() => TEXTURES.find((item) => item === document.documentElement.dataset.naviTexture) ?? DEFAULT_APPEARANCE.texture)
+  const requestedShape = shape ?? currentShape
+  const [displayShape, setDisplayShape] = useState<AgentShape>(requestedShape)
+  const [morphing, setMorphing] = useState(false)
+
+  useEffect(() => {
+    if (requestedShape === displayShape) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDisplayShape(requestedShape)
+      return
+    }
+    setMorphing(false)
+    const frame = requestAnimationFrame(() => setMorphing(true))
+    const swap = window.setTimeout(() => setDisplayShape(requestedShape), 160)
+    const finish = window.setTimeout(() => setMorphing(false), 460)
+    return () => { cancelAnimationFrame(frame); clearTimeout(swap); clearTimeout(finish) }
+  }, [requestedShape])
 
   useEffect(() => {
     if (shape && texture) return
@@ -109,11 +125,11 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
   }
 
   const material = texture ?? currentTexture
-  const letter = shape ?? currentShape
+  const letter = displayShape
   const letterProps = { x: 58, y: 80, textAnchor: 'middle' as const, fontFamily: 'Arial Rounded MT Bold, Trebuchet MS, system-ui, sans-serif', fontSize: 78, fontWeight: 900, strokeWidth: 12, strokeLinejoin: 'round' as const, paintOrder: 'stroke fill' as const }
   const gradient = ['jelly', 'ice', 'gem', 'metal', 'balloon'].includes(material)
   const pattern = ['fluffy', 'clay', 'icecream', 'knit', 'donut'].includes(material)
-  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
+  return <svg ref={mascotRef} onPointerDown={bounce} onAnimationEnd={() => mascotRef.current?.classList.remove('navi-bounce')} role="img" aria-label={`navi 캐릭터, ${material} 재질`} className={`navi-mascot shape-current navi-texture-${material}${morphing ? ' navi-morphing' : ''}`} viewBox="0 0 120 100" width={width} height={width * 100 / 120} style={{ flexShrink: 0, overflow: 'visible', '--mascot-main': main ?? 'var(--navi-mascot-main, #7165FF)', '--mascot-dot': dot ?? T.lime } as CSSProperties}>
     <defs>
       <linearGradient id={`${uid}-shine`} x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="white" stopOpacity={material === 'metal' ? .75 : .5}/><stop offset=".25" stopColor="white" stopOpacity="0"/><stop offset=".62" stopColor="black" stopOpacity={material === 'gem' ? .25 : .14}/><stop offset=".85" stopColor="white" stopOpacity={material === 'metal' ? .8 : .24}/><stop offset="1" stopColor="black" stopOpacity=".16"/>
