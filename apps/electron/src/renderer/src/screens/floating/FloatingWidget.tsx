@@ -21,7 +21,7 @@ import {
   Spacer,
   VStack
 } from '@/components/core'
-import { DragHandle, NaviCheckbox, NewEventPanel, ScheduleBlock, clockTime, timeRange } from '@/components/shared'
+import { DragHandle, GrowingTitleField, NaviCheckbox, NewEventPanel, ScheduleBlock, clockTime, timeRange } from '@/components/shared'
 import { DeadlinePanel, deadlineText } from '@/components/todoPanels'
 import { WidgetLayoutButton, useWidgetLayout } from '@/components/WidgetLayout'
 
@@ -755,14 +755,14 @@ function TodoDetailScreen({ model, todo, openMain }: { model: FloatingWidgetMode
     <Chrome backTitle="오늘 할 일" onBack={() => model.setScreen({ kind: 'todos' })} openMain={openMain}>
       <Card spacing={20} padding="20px">
         <NaviPanelHeader title="할 일 상세" />
-        <HStack spacing={10}>
-          <button type="button" aria-label={todo.isDone ? '완료 취소' : '완료'} onClick={() => model.toggleTodo(todo.id)} style={{ display: 'flex' }}>
+        <HStack spacing={10} align="flex-start">
+          <button type="button" aria-label={todo.isDone ? '완료 취소' : '완료'} onClick={() => model.toggleTodo(todo.id)} style={{ display: 'flex', marginTop: 2 }}>
             <NaviCheckbox isChecked={todo.isDone} size={18} uncheckedBorder={T.border} />
           </button>
-          <input
+          <GrowingTitleField
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && model.renameTodo(todo.id, title)}
+            onChange={setTitle}
+            onCommit={() => model.renameTodo(todo.id, title)}
             style={{ ...F.body(16, 'bold'), color: T.ink, textDecoration: todo.isDone ? 'line-through' : undefined }}
           />
         </HStack>

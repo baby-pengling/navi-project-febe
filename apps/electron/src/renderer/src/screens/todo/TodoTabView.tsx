@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { F, T } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
-import type { DashboardTodo } from '@/data/types'
+import type { DashboardTodo, NaviCategory } from '@/data/types'
 import { TODO_FILTERS, filterTitle, groupTitle, type TodoTabModel } from '@/models/todo'
 import {
   HStack,
@@ -26,7 +26,7 @@ const TODO_WIDGETS = [{ id: 'list', label: '기한별 할 일' }, { id: 'detail'
 /// Figma "10 - 할 일": filter tabs, the deadline-grouped list with a quick-add bar on the
 /// left, and a right column that swaps between the overview (오늘의 흐름 + 카테고리), todo
 /// detail, deadline picker, new todo, and weekly-prep panels.
-export function TodoTabView({ model, onAddCategory }: { model: TodoTabModel; onAddCategory: () => void }) {
+export function TodoTabView({ model, onAddCategory, onEditCategory }: { model: TodoTabModel; onAddCategory: () => void; onEditCategory: (category: NaviCategory) => void }) {
   useModel(model)
   const widgets = useWidgetLayout('todo', TODO_WIDGETS)
 
@@ -48,10 +48,10 @@ export function TodoTabView({ model, onAddCategory }: { model: TodoTabModel; onA
   const rightPanel = (() => {
     switch (panel.kind) {
       case 'overview':
-        return <TodoOverviewPanels model={model} onAddCategory={onAddCategory} />
+        return <TodoOverviewPanels model={model} onAddCategory={onAddCategory} onEditCategory={onEditCategory} />
       case 'detail': {
         const todo = model.todo(panel.id)
-        return todo ? <TodoDetailPanel model={model} todo={todo} /> : <TodoOverviewPanels model={model} onAddCategory={onAddCategory} />
+        return todo ? <TodoDetailPanel model={model} todo={todo} /> : <TodoOverviewPanels model={model} onAddCategory={onAddCategory} onEditCategory={onEditCategory} />
       }
       case 'deadline': {
         const todo = model.todo(panel.id)
@@ -72,6 +72,7 @@ export function TodoTabView({ model, onAddCategory }: { model: TodoTabModel; onA
         return (
           <NewTodoPanel
             categories={model.categories}
+            onCreateCategory={(name) => model.createCategory(name)}
             initialDraft={model.makeDraft()}
             onCancel={overview}
             onSave={async (draft) => model.set('panel', { kind: 'todoAdded', todo: await model.addTodo(draft) })}
@@ -112,12 +113,12 @@ export function TodoTabView({ model, onAddCategory }: { model: TodoTabModel; onA
   return (
     <VStack spacing={8} style={{ height: '100%' }}>
       <NaviTabHeader title="할 일" searchPrompt="할 일 검색" searchText={model.searchText} onSearchChange={(t) => model.set('searchText', t)} />
-      <HStack spacing={15}>
+      <HStack spacing={10}>
         <NaviSegmentTabs items={TODO_FILTERS} selection={model.filter} onSelect={(f) => model.set('filter', f)} title={(f) => filterTitle[f]} />
         <Spacer />
         <WidgetLayoutButton control={widgets} />
-        <NaviPillButton title="이번 주 미리 준비" size="large" onClick={() => model.openPrep()} />
-        <NaviPillButton title="새 할 일" icon="IconPlus" style="primary" size="large" onClick={() => model.set('panel', { kind: 'newTodo' })} />
+        <NaviPillButton title="이번 주 미리 준비" size="compact" onClick={() => model.openPrep()} />
+        <NaviPillButton title="새 할 일" icon="IconPlus" style="primary" size="compact" onClick={() => model.set('panel', { kind: 'newTodo' })} />
       </HStack>
 
       <WidgetColumns id="todo" initialLeft={74} visible={panel.kind === 'overview' || widgets.visible.includes('detail') ? widgets.visible : [...widgets.visible, 'detail']} style={{ paddingBottom: 6 }} panels={{ list:
@@ -190,7 +191,7 @@ function caption(done: number, total: number): string {
 }
 
 /// Overview: 오늘의 흐름 + 카테고리.
-function TodoOverviewPanels({ model, onAddCategory }: { model: TodoTabModel; onAddCategory: () => void }) {
+function TodoOverviewPanels({ model, onAddCategory, onEditCategory }: { model: TodoTabModel; onAddCategory: () => void; onEditCategory: (category: NaviCategory) => void }) {
   const { done, total } = model.todayProgress
   const fraction = total === 0 ? 0 : done / total
   return (
@@ -216,11 +217,19 @@ function TodoOverviewPanels({ model, onAddCategory }: { model: TodoTabModel; onA
         <VStack spacing={10}>
           {model.categories.length === 0 && <span style={{ ...F.body(12), color: T.grayText }}>카테고리를 추가해 할 일을 나눠 보세요.</span>}
           {model.categories.map((category) => (
-            <HStack key={category.id} style={{ padding: '0 10px' }}>
+            <button
+              key={category.id}
+              type="button"
+              title="눌러서 이름·색상 바꾸기"
+              onClick={() => onEditCategory(category)}
+              className="category-row"
+              style={{ display: 'flex', alignItems: 'center', padding: '4px 10px', borderRadius: 8, width: '100%' }}
+            >
               <NaviCategoryTag category={category} fontSize={11} />
               <Spacer />
-              <span style={{ ...F.body(12), color: T.grayText }}>{model.count(category)}</span>
-            </HStack>
+              <span style={{ ...F.body(12), color: T.grayText, marginRight: 8 }}>{model.count(category)}</span>
+              <span style={{ ...F.body(10, 'medium'), color: T.graySecondary }}>편집</span>
+            </button>
           ))}
         </VStack>
       </Card>

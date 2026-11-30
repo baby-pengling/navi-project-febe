@@ -59,6 +59,10 @@ const weekStart = (date: Date) => startOfWeek(date, 0)
 
 /// State for the "할 일" tab (Figma "10 - 할 일"). Todos, categories, and every edit go
 /// through `TodoStore` (Supabase); without a store edits stay in memory.
+
+/// Colors for categories created from a picker (DB rule: #RRGGBB).
+const CATEGORY_PALETTE = ['#7165FF', '#3366CC', '#2EA366', '#E5404F', '#F2994A', '#9B51E0', '#00A3BF', '#D6336C']
+
 export class TodoTabModel extends Observable {
   todos: DashboardTodo[] = []
   categories: NaviCategory[] = []
@@ -206,9 +210,26 @@ export class TodoTabModel extends Observable {
     const todo = this.todo(todoID)
     if (!trimmed || !todo) return
     const subtask = { id: crypto.randomUUID(), title: trimmed, isDone: false }
+    // New subtasks go last (children are listed by order_index).
+    const orderIndex = todo.subtasks.length + 1
     this.update(todoID, (t) => withProgress({ ...t, subtasks: [...t.subtasks, subtask] }))
     const day = todo.day ?? todo.dueAt ?? new Date()
-    this.persist('하위 할 일을 추가하지 못했어요.', (store) => store.createSubtask(subtask, todoID, day))
+    this.persist('하위 할 일을 추가하지 못했어요.', (store) => store.createSubtask(subtask, todoID, day, orderIndex))
+  }
+
+  /// Drag-and-drop in the detail panel: puts `subtaskID` before or after `targetID` and saves
+  /// the order (`reorder_todos`).
+  moveSubtask(todoID: string, subtaskID: string, targetID: string, position: 'before' | 'after'): void {
+    const todo = this.todo(todoID)
+    if (!todo || subtaskID === targetID) return
+    const moving = todo.subtasks.find((s) => s.id === subtaskID)
+    if (!moving) return
+    const rest = todo.subtasks.filter((s) => s.id !== subtaskID)
+    const at = rest.findIndex((s) => s.id === targetID)
+    if (at < 0) return
+    rest.splice(at + (position === 'after' ? 1 : 0), 0, moving)
+    this.update(todoID, (t) => ({ ...t, subtasks: rest }))
+    this.persist('하위 할 일 순서를 저장하지 못했어요.', (store) => store.reorder(rest.map((s, index) => ({ id: s.id, order_index: index + 1 }))))
   }
 
   rename(todoID: string, title: string): void {
@@ -291,7 +312,7 @@ export class TodoTabModel extends Observable {
       if (!trimmed) continue
       const subtask = { id: crypto.randomUUID(), title: trimmed, isDone: false }
       try {
-        await this.store?.createSubtask(subtask, todo.id, todo.day ?? draft.dueAt)
+        await this.store?.createSubtask(subtask, todo.id, todo.day ?? draft.dueAt, todo.subtasks.length + 1)
         todo.subtasks.push(subtask)
         this.update(todo.id, (current) => withProgress({ ...current, subtasks: [...todo.subtasks] }))
       } catch {
@@ -371,11 +392,45 @@ export class TodoTabModel extends Observable {
 
   // MARK: - Categories
 
-  async addCategory(name: string, color: string): Promise<void> {
+  async addCategory(name: string, color: string): Promise<NaviCategory> {
     const category = { id: crypto.randomUUID(), name: name.trim(), color }
     await this.store?.createTodoCategory(category)
     this.categories = [...this.categories, category]
     this.changed()
+    return category
+  }
+
+  /// Renames / recolors a category; its todos show the change at once.
+  async updateCategory(id: string, name: string, color: string): Promise<void> {
+    const updated = { id, name: name.trim(), color }
+    await this.store?.updateTodoCategory(id, { name: updated.name, color })
+    this.categories = this.categories.map((c) => (c.id === id ? updated : c))
+    this.todos = this.todos.map((t) => (t.category?.id === id ? { ...t, category: updated } : t))
+    this.changed()
+  }
+
+  /// Deletes a category; its todos stay, uncategorized.
+  async deleteCategory(id: string): Promise<void> {
+    await this.store?.deleteTodoCategory(id)
+    this.categories = this.categories.filter((c) => c.id !== id)
+    this.todos = this.todos.map((t) => (t.category?.id === id ? { ...t, category: undefined } : t))
+    this.changed()
+  }
+
+  /// "새 카테고리" typed into a category picker: the first palette color not in use yet.
+  async createCategory(name: string): Promise<NaviCategory | undefined> {
+    const trimmed = name.trim()
+    if (!trimmed) return undefined
+    const existing = this.categories.find((c) => c.name.toLowerCase() === trimmed.toLowerCase())
+    if (existing) return existing
+    const used = new Set(this.categories.map((c) => c.color.toUpperCase()))
+    const color = CATEGORY_PALETTE.find((c) => !used.has(c)) ?? CATEGORY_PALETTE[this.categories.length % CATEGORY_PALETTE.length]
+    try {
+      return await this.addCategory(trimmed, color)
+    } catch {
+      this.set('errorMessage', '카테고리를 추가하지 못했어요.')
+      return undefined
+    }
   }
 
   // MARK: - Weekly prep

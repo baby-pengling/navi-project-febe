@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { F, T, naviHex } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
 import { errorText } from '@/data/session'
-import type { MailDraft } from '@/data/types'
+import type { MailDraft, NaviCategory } from '@/data/types'
 import { passwordChangeErrorText, type PasswordChangeError, type SettingsModel } from '@/models/settings'
 import {
   HStack,
@@ -108,9 +108,33 @@ export function GoogleDisconnectDialog({ model, onDismiss }: { model: SettingsMo
 }
 
 /// Figma "카테고리 추가": name, color, live tag preview, 취소 / 추가하기.
-export function CategoryDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (name: string, color: string) => Promise<void> }) {
-  const [name, setName] = useState('')
-  const [color, setColor] = useState('#7165FF')
+export function CategoryDialog({ onCancel, onAdd, initial, onDelete, usageCount = 0 }: {
+  onCancel: () => void
+  /** Saves the new (or, with `initial`, edited) name and color. */
+  onAdd: (name: string, color: string) => Promise<void>
+  /** Editing an existing category ("카테고리 편집"). */
+  initial?: NaviCategory
+  onDelete?: () => Promise<void>
+  /** Open todos in it, mentioned before deleting. */
+  usageCount?: number
+}) {
+  const isEditing = !!initial
+  const [name, setName] = useState(initial?.name ?? '')
+  const [color, setColor] = useState(initial?.color ?? '#7165FF')
+  const [isConfirmingDelete, setConfirmingDelete] = useState(false)
+  const [isDeleting, setDeleting] = useState(false)
+  const remove = async () => {
+    if (!onDelete || isDeleting) return
+    setDeleting(true)
+    setError(null)
+    try {
+      await onDelete()
+      onCancel()
+    } catch {
+      setError('카테고리를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.')
+      setDeleting(false)
+    }
+  }
   const [isPickerOpen, setPickerOpen] = useState(false)
   const [isSaving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -130,14 +154,14 @@ export function CategoryDialog({ onCancel, onAdd }: { onCancel: () => void; onAd
       onCancel()
     } catch {
       // The unique (user_id, name) index is the usual cause.
-      setError('카테고리를 추가하지 못했어요. 같은 이름이 있는지 확인해 주세요.')
+      setError(`카테고리를 ${isEditing ? '저장' : '추가'}하지 못했어요. 같은 이름이 있는지 확인해 주세요.`)
       setSaving(false)
     }
   }
 
   return (
     <NaviDialogCard>
-      <Title>새로운 카테고리 추가</Title>
+      <Title>{isEditing ? '카테고리 편집' : '새로운 카테고리 추가'}</Title>
       <NaviTextField title="카테고리 이름" value={name} onChange={setName} onSubmit={save} autoFocus />
       <HStack style={{ height: 32 }}>
         <span style={{ ...F.title(14), color: '#000' }}>색상</span>
@@ -182,10 +206,23 @@ export function CategoryDialog({ onCancel, onAdd }: { onCancel: () => void; onAd
         <NaviTag text={trimmed || '카테고리'} style="category" tint={color} fontSize={11} />
       </HStack>
       {error && <span style={{ ...F.body(10), color: T.red }}>{error}</span>}
-      <HStack spacing={11}>
-        <NaviDialogButton title="취소" role="cancel" onClick={onCancel} />
-        <NaviDialogButton title="추가하기" isEnabled={isValid && !isSaving} isLoading={isSaving} onClick={save} />
-      </HStack>
+      {isConfirmingDelete ? (
+        <VStack spacing={10}>
+          <span style={{ ...F.body(12), color: T.ink }}>
+            삭제할까요? {usageCount > 0 ? `이 카테고리의 할 일 ${usageCount}개는 지워지지 않고 '카테고리 없음'이 돼요.` : '할 일은 지워지지 않아요.'}
+          </span>
+          <HStack spacing={11}>
+            <NaviDialogButton title="취소" role="cancel" isEnabled={!isDeleting} onClick={() => setConfirmingDelete(false)} />
+            <NaviDialogButton title="삭제" role="destructive" isEnabled={!isDeleting} isLoading={isDeleting} loadingMessage="삭제하는 중…" onClick={() => void remove()} />
+          </HStack>
+        </VStack>
+      ) : (
+        <HStack spacing={11}>
+          {onDelete && <NaviDialogButton title="삭제" role="secondary" onClick={() => setConfirmingDelete(true)} />}
+          <NaviDialogButton title="취소" role="cancel" onClick={onCancel} />
+          <NaviDialogButton title={isEditing ? '저장하기' : '추가하기'} isEnabled={isValid && !isSaving} isLoading={isSaving} onClick={save} />
+        </HStack>
+      )}
     </NaviDialogCard>
   )
 }

@@ -28,6 +28,9 @@ import { classifyPending, listTopics, setMessageTopic, updateTopic, withLabels }
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const PAGE_SIZE = 30;
 const BODY_LIMIT = 20_000;
+/// Bumped when body decoding changes; cached rows from an older decoder are fetched again.
+/// 2: UTF-8 first, then the declared charset (fixes UTF-8 mail labeled euc-kr).
+const DECODER_VERSION = 2;
 
 /// What the cache keeps per message (`mail_messages_cache.payload`).
 interface CachedMail {
@@ -41,6 +44,7 @@ interface CachedMail {
   received_at: string;
   message_id_header: string | null;
   references: string | null;
+  decoder?: number;
 }
 
 interface GmailPart {
@@ -133,13 +137,14 @@ serve("mail", async ({ req, url, route, user, admin, body }) => {
     // Rows cached since body_html existed answer at once. Older rows have only flattened text,
     // so those are fetched from Gmail once and written back.
     const answer = async (current: CacheRow) => json((await withLabels(admin, user.id, [present(current, true)]))[0]);
-    if ("body_html" in row.payload) return await answer(row);
+    if ("body_html" in row.payload && row.payload.decoder === DECODER_VERSION) return await answer(row);
     try {
       const google = await googleFor(admin, user.id);
       const fresh = await google.get<GmailMessage>(`${GMAIL}/messages/${row.gmail_message_id}?format=full`);
       const payload = normalize(fresh);
       await admin.from("mail_messages_cache").update({ payload, cached_at: new Date().toISOString() })
         .eq("user_id", user.id).eq("id", row.id);
+      if (payload.body_text !== row.payload.body_text) await forgetSummaries(admin, user.id, [row.id]);
       return await answer({ ...row, payload });
     } catch (error) {
       console.warn("mail detail refresh failed:", error instanceof Error ? error.message : error);
@@ -266,8 +271,11 @@ async function listMessages(
       .eq("user_id", userId).in("gmail_message_id", ids),
   ) ?? []).map(listRow);
   const byGmailId = new Map(known.map((row) => [row.gmail_message_id, row]));
-  const newIds = ids.filter((id) => !byGmailId.has(id));
-  const knownIds = ids.filter((id) => byGmailId.has(id));
+  // Rows decoded by an older decoder are downloaded again, like new mail.
+  const current = (id: string) => byGmailId.get(id)?.payload.decoder === DECODER_VERSION;
+  const newIds = ids.filter((id) => !current(id));
+  const knownIds = ids.filter((id) => current(id));
+  const redecoded = new Map(ids.filter((id) => byGmailId.has(id) && !current(id)).map((id) => [id, byGmailId.get(id)!]));
 
   const [fresh, labels] = await Promise.all([
     mapLimit(newIds, 10, (id) => google.get<GmailMessage>(`${GMAIL}/messages/${id}?format=full`)),
@@ -289,6 +297,9 @@ async function listMessages(
       ).select(LIST_COLUMNS),
     ) ?? [];
     for (const row of inserted.map(listRow)) byGmailId.set(row.gmail_message_id, row);
+    // Summaries written from garbled text are dropped so they regenerate from the fixed body.
+    const changed = [...redecoded].filter(([id, old]) => byGmailId.get(id)?.payload.body_text !== old.payload.body_text);
+    await forgetSummaries(admin, userId, changed.map(([, old]) => old.id));
   }
   const relabeled = labels.filter((message) => {
     const row = byGmailId.get(message.id)!;
@@ -339,7 +350,7 @@ const LIST_COLUMNS = [
   "id", "gmail_message_id", "label_ids",
   "thread_id:payload->>thread_id", "from:payload->from", "to:payload->to", "subject:payload->>subject",
   "snippet:payload->>snippet", "body_text:payload->>body_text", "received_at:payload->>received_at",
-  "message_id_header:payload->>message_id_header", "references:payload->>references",
+  "message_id_header:payload->>message_id_header", "references:payload->>references", "decoder:payload->decoder",
 ].join(", ");
 
 // deno-lint-ignore no-explicit-any
@@ -358,6 +369,11 @@ async function cachedMessages(admin: SupabaseClient, userId: string, labelIds: s
       .order("payload->>received_at", { ascending: false }).limit(PAGE_SIZE),
   ) ?? [];
   return rows.map((raw) => present(listRow(raw)));
+}
+
+async function forgetSummaries(admin: SupabaseClient, userId: string, messageIds: string[]) {
+  if (messageIds.length === 0) return;
+  check(await admin.from("mail_message_summaries").delete().eq("user_id", userId).in("message_id", messageIds));
 }
 
 async function cachedMessage(admin: SupabaseClient, userId: string, id: string): Promise<CacheRow> {
@@ -421,6 +437,7 @@ function normalize(message: GmailMessage): CachedMail {
     received_at: new Date(Number(message.internalDate)).toISOString(),
     message_id_header: header("Message-ID") ?? header("Message-Id"),
     references: header("References"),
+    decoder: DECODER_VERSION,
   };
 }
 
@@ -459,6 +476,13 @@ function decodeText(part: GmailPart): string {
   const contentType = part.headers?.find((header) => header.name.toLowerCase() === "content-type")?.value ?? "";
   const charset = contentType.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] ?? "utf-8";
   const bytes = decodeBase64Url(part.body?.data ?? "");
+  // Many Korean mails declare euc-kr / ks_c_5601-1987 but carry UTF-8 (or Gmail hands back
+  // UTF-8). Valid UTF-8 is almost never accidental, so it wins over the declared charset.
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Not UTF-8: use the declared charset.
+  }
   try {
     return new TextDecoder(charset).decode(bytes);
   } catch {

@@ -447,11 +447,13 @@ function FieldRow({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function NewTodoPanel({ categories, initialDraft, onCancel, onSave }: {
+export function NewTodoPanel({ categories, initialDraft, onCancel, onSave, onCreateCategory }: {
   categories: NaviCategory[]
   initialDraft: NewTodoDraft
   onCancel: () => void
   onSave: (draft: NewTodoDraft) => Promise<void>
+  /** Lets the category picker create a category by name. */
+  onCreateCategory?: (name: string) => Promise<NaviCategory | undefined>
 }) {
   const [draft, setDraft] = useState(initialDraft)
   const [subtaskInput, setSubtaskInput] = useState('')
@@ -474,7 +476,7 @@ export function NewTodoPanel({ categories, initialDraft, onCancel, onSave }: {
       <NaviTextField title="할 일" size="compact" value={draft.title} onChange={(title) => setDraft({ ...draft, title })} onSubmit={submit} autoFocus />
       <NaviDateField title="기한" date={draft.dueAt} onChange={(dueAt) => setDraft({ ...draft, dueAt })} />
       <FieldRow title="카테고리">
-        <NaviCategoryPicker categories={categories} selection={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
+        <NaviCategoryPicker categories={categories} selection={draft.category} onChange={(category) => setDraft({ ...draft, category })} onCreate={onCreateCategory} />
       </FieldRow>
       <VStack spacing={7}>
         <HStack><span style={{ ...F.title(14), color: T.dark }}>하위 할 일</span><Spacer /><span style={{ ...F.body(10, 'semibold'), color: T.dark, background: T.limeLight, borderRadius: 10, padding: '3px 9px' }}>0/{(draft.subtasks ?? []).length} 완료</span></HStack>
@@ -638,4 +640,51 @@ export function NewEventPanel({ categories, initialDraft, panelTitle = '새 일�
 
 export function ErrorText({ children, size = 10 }: { children: ReactNode; size?: number }) {
   return <span style={{ ...F.body(size), color: T.red }}>{children}</span>
+}
+
+/// A title that wraps onto as many lines as it needs instead of scrolling sideways (todo
+/// details). Enter commits (no line breaks); the text is edited in place.
+export function GrowingTitleField({ value, onChange, onCommit, style }: {
+  value: string
+  onChange: (value: string) => void
+  onCommit: () => void
+  style?: CSSProperties
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  // Fit the height to the text, again whenever the width changes (a wider panel needs fewer lines).
+  useLayoutEffect(() => {
+    const field = ref.current
+    if (!field) return
+    const fit = () => {
+      field.style.height = 'auto'
+      field.style.height = `${field.scrollHeight}px`
+    }
+    fit()
+    let width = field.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return
+      width = field.clientWidth
+      fit()
+    })
+    observer.observe(field)
+    return () => observer.disconnect()
+  }, [value])
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      aria-label="할 일 제목"
+      onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          onCommit()
+          e.currentTarget.blur()
+        }
+      }}
+      onBlur={onCommit}
+      style={{ resize: 'none', overflow: 'hidden', flex: 1, minWidth: 0, padding: 0, border: 'none', background: 'transparent', lineHeight: 1.4, ...style }}
+    />
+  )
 }

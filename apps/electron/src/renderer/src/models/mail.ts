@@ -32,6 +32,10 @@ export const sameMailFilter = (a: MailFilter, b: MailFilter): boolean => {
   return true
 }
 
+/// Mail Claude summarizes as soon as it's opened: someone is waiting on the user. Everything
+/// else (notices, newsletters, alerts) is summarized only when the user asks.
+const needsAutoInsight = (message: MailMessage) => message.mailType === 'reply_needed' || message.mailType === 'request'
+
 /// A topic with no new mail for this long moves to "지난 주제".
 const TOPIC_ACTIVE_DAYS = 30
 /// `POST mail/classify` rounds per load (60 messages each).
@@ -416,36 +420,37 @@ export class MailTabModel extends Observable {
           .finally(() => { this.loadingThreadKeys.delete(key); this.changed() })
       }
     }
-    if (!mail || this.loadingSummaryIDs.has(id) || (this.loadedSummaryIDs.has(id) && this.loadedBodyIDs.has(id))) return
+    if (!mail) return
+    // Marking read doesn't block the body.
+    void mail.setRead(id, true).catch(() => {})
+    if (!this.loadedBodyIDs.has(id)) {
+      void mail.body(id).then((body) => {
+        this.loadedBodyIDs.add(id)
+        this.updateMessage(id, body)
+      }).catch(() => {})
+    }
+    // Claude only runs on its own for mail that needs action; the rest wait for "AI 요약".
+    if (selected && needsAutoInsight(selected)) void this.summarize(id)
+  }
+
+  /// AI summary, suggested todo and reply draft (`GET mail/messages/:id/summary`; cached on the
+  /// server). Runs on its own for mail that needs a reply or action, otherwise on request.
+  async summarize(id: string): Promise<void> {
+    const mail = this.services?.mail
+    if (!mail || this.loadingSummaryIDs.has(id) || this.loadedSummaryIDs.has(id)) return
     this.loadingSummaryIDs = new Set(this.loadingSummaryIDs).add(id)
     this.changed()
-    ;(async () => {
-      try {
-        // Marking read doesn't block the body.
-        void mail.setRead(id, true).catch(() => {})
-        if (!this.loadedBodyIDs.has(id)) {
-          const body = await mail.body(id).catch(() => undefined)
-          if (body !== undefined) {
-            this.loadedBodyIDs.add(id)
-            this.updateMessage(id, body)
-          }
-        }
-        if (!this.loadedSummaryIDs.has(id)) {
-          try {
-            const insight = await mail.insight(id)
-            this.updateMessage(id, insight)
-            this.loadedSummaryIDs.add(id)
-          } catch (error) {
-            if (!isUnavailable(error)) this.set('errorMessage', '메일 요약을 불러오지 못했어요.')
-          }
-        }
-      } finally {
-        const ids = new Set(this.loadingSummaryIDs)
-        ids.delete(id)
-        this.loadingSummaryIDs = ids
-        this.changed()
-      }
-    })()
+    try {
+      this.updateMessage(id, await mail.insight(id))
+      this.loadedSummaryIDs.add(id)
+    } catch (error) {
+      if (!isUnavailable(error)) this.set('errorMessage', edgeMessage(error) ?? '메일 요약을 만들지 못했어요.')
+    } finally {
+      const ids = new Set(this.loadingSummaryIDs)
+      ids.delete(id)
+      this.loadingSummaryIDs = ids
+      this.changed()
+    }
   }
 
   toggleStar(id: string): void {

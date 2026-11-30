@@ -22,7 +22,7 @@ import {
   Spacer,
   VStack
 } from './core'
-import { ErrorText, NaviCheckbox, dueText } from './shared'
+import { DragHandle, ErrorText, GrowingTitleField, NaviCheckbox, dueText } from './shared'
 
 // Port of TodoPanels.swift: right-column panels of the todo tab, also used by the calendar
 // tab and the floating widget.
@@ -58,17 +58,19 @@ export function TodoDetailPanel({ model, todo }: { model: TodoTabModel; todo: Da
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todo.id])
 
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null)
   return (
     <Card spacing={20} fills>
       <NaviPanelHeader title="할 일 상세" onClose={() => model.set('panel', { kind: 'overview' })} />
-      <HStack spacing={10}>
-        <button type="button" aria-label={todo.isDone ? '완료 취소' : '완료'} onClick={() => model.toggle(todo.id)} style={{ display: 'flex' }}>
+      <HStack spacing={10} align="flex-start">
+        <button type="button" aria-label={todo.isDone ? '완료 취소' : '완료'} onClick={() => model.toggle(todo.id)} style={{ display: 'flex', marginTop: 2 }}>
           <NaviCheckbox isChecked={todo.isDone} size={18} uncheckedBorder={T.border} />
         </button>
-        <input
+        <GrowingTitleField
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && model.rename(todo.id, title)}
+          onChange={setTitle}
+          onCommit={() => model.rename(todo.id, title)}
           style={{ ...F.body(16, 'bold'), color: T.ink, textDecoration: todo.isDone ? 'line-through' : undefined }}
         />
       </HStack>
@@ -84,7 +86,7 @@ export function TodoDetailPanel({ model, todo }: { model: TodoTabModel; todo: Da
       <HStack>
         <span style={{ ...F.title(14), color: T.dark }}>카테고리</span>
         <Spacer />
-        <NaviCategoryPicker categories={model.categories} selection={todo.category} onChange={(c) => model.setCategory(c, todo.id)} />
+        <NaviCategoryPicker categories={model.categories} selection={todo.category} onChange={(c) => model.setCategory(c, todo.id)} onCreate={(name) => model.createCategory(name)} />
       </HStack>
       <VStack spacing={10} style={{ flex: 1, minHeight: 0 }}>
         <HStack>
@@ -97,18 +99,56 @@ export function TodoDetailPanel({ model, todo }: { model: TodoTabModel; todo: Da
           )}
         </HStack>
         <VStack spacing={3} className="scroll" style={{ padding: '0 5px', minHeight: 0 }}>
-          {todo.subtasks.map((subtask) => (
-            <button
-              key={subtask.id}
-              type="button"
-              onClick={() => model.toggleSubtask(subtask.id, todo.id)}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 7px', width: '100%' }}
-            >
-              <NaviCheckbox isChecked={subtask.isDone} />
-              <span style={{ ...F.body(12), color: T.ink, textDecoration: subtask.isDone ? 'line-through' : undefined }}>{subtask.title}</span>
-            </button>
-          ))}
-          <HStack spacing={10} style={{ padding: '5px 7px', background: T.itemBackground, borderRadius: 5 }}>
+          {todo.subtasks.map((subtask) => {
+            const drop = dropTarget?.id === subtask.id ? dropTarget.position : undefined
+            return (
+              <button
+                key={subtask.id}
+                type="button"
+                draggable
+                className="subtask-row"
+                onClick={() => model.toggleSubtask(subtask.id, todo.id)}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('application/x-navi-subtask', subtask.id)
+                  setDragging(subtask.id)
+                }}
+                onDragOver={(e) => {
+                  if (!dragging || dragging === subtask.id) return
+                  e.preventDefault()
+                  const box = e.currentTarget.getBoundingClientRect()
+                  setDropTarget({ id: subtask.id, position: e.clientY < box.top + box.height / 2 ? 'before' : 'after' })
+                }}
+                onDragLeave={() => setDropTarget((current) => (current?.id === subtask.id ? null : current))}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragging && drop) model.moveSubtask(todo.id, dragging, subtask.id, drop)
+                  setDragging(null)
+                  setDropTarget(null)
+                }}
+                onDragEnd={() => {
+                  setDragging(null)
+                  setDropTarget(null)
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '5px 7px 5px 2px',
+                  width: '100%',
+                  borderRadius: 5,
+                  opacity: dragging === subtask.id ? 0.4 : 1,
+                  // A line where the dragged subtask will land.
+                  boxShadow: drop === 'before' ? `inset 0 2px 0 ${T.purple}` : drop === 'after' ? `inset 0 -2px 0 ${T.purple}` : undefined
+                }}
+              >
+                <span className="subtask-handle" style={{ cursor: 'grab', display: 'flex' }}><DragHandle /></span>
+                <NaviCheckbox isChecked={subtask.isDone} />
+                <span style={{ ...F.body(12), color: T.ink, textDecoration: subtask.isDone ? 'line-through' : undefined, textAlign: 'left' }}>{subtask.title}</span>
+              </button>
+            )
+          })}
+          <HStack spacing={10} style={{ padding: '5px 7px 5px 25px', background: T.itemBackground, borderRadius: 5 }}>
             <NaviCheckbox isChecked={false} />
             <input
               value={newSubtask}

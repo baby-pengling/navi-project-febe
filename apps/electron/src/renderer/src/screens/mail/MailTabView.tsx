@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { F, T } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
 import { mailSnippet, mailTypeTitle, personDisplay, type MailDraft, type MailMessage, type MailTopic, type MailType } from '@/data/types'
@@ -374,128 +374,327 @@ function TopicRow({ model, topic }: { model: MailTabModel; topic: MailTopic }) {
 }
 
 function ItemBox({ children, spacing = 10 }: { children: ReactNode; spacing?: number }) {
-  return <VStack spacing={spacing} style={{ padding: '10px 20px', background: T.itemBackground, borderRadius: 10 }}>{children}</VStack>
+  return <VStack spacing={spacing} style={{ padding: '12px 14px', background: T.itemBackground, borderRadius: 10, flexShrink: 0 }}>{children}</VStack>
 }
 
 // MARK: - Detail
 
 function MailDetailPanel({ model, message }: { model: MailTabModel; message: MailMessage }) {
   const [isAddingTodo, setAddingTodo] = useState(false)
-  const [showAll, setShowAll] = useState(false)
-  const older = model.threadMessages(message).filter((item) => item.id !== message.id)
-  const hiddenCount = !showAll && older.length > 3 ? older.length - 1 : 0
-  const previews = hiddenCount ? older.slice(0, 1) : older
+  const thread = model.threadMessages(message)
   const isAdded = model.addedTodoMessageIDs.has(message.id)
   const draft = message.replyDraft
+  const isLoadingInsight = model.loadingSummaryIDs.has(message.id) && message.summary.length === 0
+  const hasInsight = message.summary.length > 0 || !!message.suggestedTodo || draft !== undefined
   return (
     <Pane spacing={15} padding="15px 20px">
       <VStack spacing={10}>
         <span className="selectable" style={{ ...F.heading(18), color: T.ink }}>
           {message.subject}
         </span>
-        {message.mailType && <MailOrganizeRow model={model} message={message} />}
-        <Divider />
-        {model.isLoadingThread(message) && <NaviLoadingStatus message="대화 내용을 불러오는 중…" compact />}
-        {older.length > 0 && <div className="scroll" style={{ maxHeight: showAll ? 260 : undefined, flexShrink: 0 }}>
-          {previews.map((item) => <MailThreadPreview key={item.id} message={item} onClick={() => model.open(item.id)} />)}
-          {hiddenCount > 0 && <button type="button" aria-label={`이전 메일 ${hiddenCount}개 펼치기`} onClick={() => setShowAll(true)} style={{ ...F.body(11, 'bold'), color: T.grayText, background: T.cardWhite, border: `1px solid ${T.border}`, width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', margin: '8px 0 8px 6px' }}>{hiddenCount}</button>}
-          {showAll && older.length > 3 && <button type="button" onClick={() => setShowAll(false)} style={{ ...F.body(10), color: T.purple, padding: '6px 0' }}>이전 메일 접기</button>}
-        </div>}
-        <HStack>
-          <HStack spacing={10} style={{ minWidth: 0 }}>
-            <span aria-hidden style={{ ...F.body(11, 'bold'), color: T.purple, background: T.lavender, borderRadius: '50%', width: 27, height: 27, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{(message.sender.name || message.sender.email).charAt(0).toUpperCase()}</span>
-            <span style={{ ...F.body(12, 'bold'), color: T.ink }}>{message.sender.name}</span>
-            <span className="truncate selectable" style={{ ...F.body(10), color: T.grayText }}>
-              &lt;{message.sender.email}&gt;
-            </span>
-          </HStack>
+        <HStack spacing={8}>
+          {message.mailType && <MailOrganizeRow model={model} message={message} />}
           <Spacer />
-          <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap' }}>{MailTabModel.longDate(message.receivedAt)}</span>
+          {!hasInsight && !isLoadingInsight && (
+            <NaviPillButton title="AI 요약·답장 초안" size="compact" onClick={() => void model.summarize(message.id)} />
+          )}
         </HStack>
+        <Divider />
       </VStack>
-      <div className="scroll selectable" style={{ flex: 1, minHeight: 0, ...F.body(12), color: T.ink, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
-        {message.bodyHtml ? <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:">${message.bodyHtml}`} style={{ width: '100%', height: '100%', minHeight: 360, border: 0, background: T.cardWhite }} /> : <MailBody text={message.body} />}
-      </div>
-      {model.loadingSummaryIDs.has(message.id) && message.summary.length === 0 && (
-        <NaviLoadingStatus message="AI 요약을 불러오는 중…" compact />
-      )}
-      <VStack spacing={10}>
-        {message.summary.length > 0 && (
-          <ItemBox>
-            <span style={{ ...F.title(12), color: T.purple }}>AI 요약</span>
-            <VStack spacing={5}>
-              {message.summary.map((item, i) => (
-                <HStack key={i} spacing={6} align="baseline" style={{ ...F.body(12), color: T.ink }}>
-                  <span>•</span>
-                  <span>
-                    {item.lead ? (
-                      <>
-                        <b>{item.lead}</b>: {item.text}
-                      </>
-                    ) : (
-                      item.text
-                    )}
-                  </span>
+      <HStack spacing={16} align="stretch" style={{ flex: 1, minHeight: 0 }}>
+        <VStack spacing={6} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          {/* The message shows at once; if its conversation turns out longer, the view switches to it. */}
+          {thread.length > 1 ? <ConversationView model={model} thread={thread} focusID={message.id} /> : <SingleMessage model={model} message={message} />}
+        </VStack>
+        {/* AI column: summary, suggested todo and reply draft beside the body, so the body keeps its height. */}
+        {(hasInsight || isLoadingInsight) && (
+          <VStack spacing={10} className="scroll" style={{ width: 280, flexShrink: 0, minHeight: 0 }}>
+            {isLoadingInsight && <ItemBox><NaviLoadingStatus message="AI 요약을 불러오는 중…" compact /></ItemBox>}
+            {message.summary.length > 0 && (
+              <ItemBox>
+                <span style={{ ...F.title(12), color: T.purple }}>AI 요약</span>
+                <VStack spacing={6}>
+                  {message.summary.map((item, i) => (
+                    <HStack key={i} spacing={6} align="baseline" style={{ ...F.body(12), color: T.ink, lineHeight: 1.5 }}>
+                      <span>•</span>
+                      <span>
+                        {item.lead ? (
+                          <>
+                            <b>{item.lead}</b>: {item.text}
+                          </>
+                        ) : (
+                          item.text
+                        )}
+                      </span>
+                    </HStack>
+                  ))}
+                </VStack>
+              </ItemBox>
+            )}
+            {message.suggestedTodo && (
+              <ItemBox>
+                <span style={{ ...F.title(12), color: T.purple }}>추천 할 일</span>
+                <HStack spacing={8} align="flex-start">
+                  <NaviCheckbox isChecked={isAdded} />
+                  <span style={{ ...F.body(12), color: T.ink, lineHeight: 1.5 }}>{message.suggestedTodo}</span>
                 </HStack>
-              ))}
-            </VStack>
-          </ItemBox>
+                <HStack>
+                  <Spacer />
+                  <NaviPillButton
+                    title={isAdded ? '추가됨' : isAddingTodo ? '추가 중…' : '할 일에 추가'}
+                    style={isAdded ? 'success' : 'accent'}
+                    onClick={async () => {
+                      if (isAdded || isAddingTodo) return
+                      setAddingTodo(true)
+                      await model.addSuggestedTodo(message.id)
+                      setAddingTodo(false)
+                    }}
+                  />
+                </HStack>
+              </ItemBox>
+            )}
+            {draft !== undefined && (
+              <ItemBox>
+                <span style={{ ...F.title(12), color: T.purple }}>답장 초안</span>
+                <span
+                  style={{
+                    ...F.body(12),
+                    color: T.ink,
+                    lineHeight: 1.5,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 3,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden'
+                  }}
+                >
+                  {draft.split('\n').filter(Boolean)[2] ?? draft}
+                </span>
+                <HStack>
+                  <Spacer />
+                  <NaviPillButton title="검토 후 전송" style="primary" onClick={() => model.set('panel', { kind: 'replyReview', id: message.id })} />
+                </HStack>
+              </ItemBox>
+            )}
+          </VStack>
         )}
-        {message.suggestedTodo && (
-          <HStack style={{ padding: '10px 20px', background: T.itemBackground, borderRadius: 10 }}>
-            <HStack spacing={10} style={{ minWidth: 0 }}>
-              <NaviCheckbox isChecked={isAdded} />
-              <span style={{ ...F.body(12), color: T.ink }}>{message.suggestedTodo}</span>
-            </HStack>
-            <Spacer />
-            <NaviPillButton
-              title={isAdded ? '추가됨' : isAddingTodo ? '추가 중…' : '할 일에 추가'}
-              style={isAdded ? 'success' : 'accent'}
-              onClick={async () => {
-                if (isAdded || isAddingTodo) return
-                setAddingTodo(true)
-                await model.addSuggestedTodo(message.id)
-                setAddingTodo(false)
-              }}
-            />
-          </HStack>
-        )}
-        {draft !== undefined && (
-          <ItemBox>
-            <span style={{ ...F.title(12), color: T.purple }}>답장 초안</span>
-            <HStack align="flex-start">
-              <span
-                style={{
-                  ...F.body(12),
-                  color: T.ink,
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                  overflow: 'hidden',
-                  flex: 1
-                }}
-              >
-                {draft.split('\n').filter(Boolean)[2] ?? draft}
-              </span>
-              <NaviPillButton title="검토 후 전송" style="primary" onClick={() => model.set('panel', { kind: 'replyReview', id: message.id })} />
-            </HStack>
-          </ItemBox>
-        )}
-      </VStack>
+      </HStack>
     </Pane>
   )
 }
 
-function MailThreadPreview({ message, onClick }: { message: MailMessage; onClick: () => void }) {
-  const sender = message.sender.name || message.sender.email
-  return <button type="button" onClick={onClick} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, padding: '11px 5px', borderBottom: `1px solid ${T.borderLight}`, textAlign: 'left' }}>
-    <span aria-hidden style={{ ...F.body(12, 'bold'), color: T.purple, background: T.lavender, borderRadius: '50%', width: 32, height: 32, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{sender.charAt(0).toUpperCase()}</span>
-    <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
-      <span className="truncate" style={{ ...F.body(11, 'bold'), color: T.ink }}>{sender}</span>
-      <span className="truncate" style={{ ...F.body(10), color: T.grayText }}>{mailSnippet(message)}</span>
+const MAIL_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:">`
+
+/// Evens out HTML mail: one font, one text size, left-aligned, images and tables kept inside
+/// the pane. Headings stay a little larger so structure survives. Added after the mail's own
+/// styles, so it wins over them.
+const MAIL_READABLE_CSS = `<style>
+html, body { margin: 0 !important; padding: 2px 4px 16px !important; background: #fff !important; }
+body, body * {
+  font-family: -apple-system, 'Apple SD Gothic Neo', 'Pretendard', 'Segoe UI', sans-serif !important;
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+  letter-spacing: normal !important;
+  text-align: left !important;
+}
+body { color: #19191C; word-break: keep-all; overflow-wrap: anywhere; }
+body h1, body h1 * { font-size: 17px !important; font-weight: 700 !important; }
+body h2, body h2 *, body h3, body h3 * { font-size: 15px !important; font-weight: 700 !important; }
+body h4, body h4 *, body h5, body h5 *, body h6, body h6 * { font-size: 13px !important; font-weight: 700 !important; }
+body h1, body h2, body h3, body h4, body p { margin: 0 0 10px !important; }
+body img { max-width: 100% !important; height: auto !important; }
+body table { max-width: 100% !important; }
+body pre { white-space: pre-wrap !important; }
+body a { color: #7165FF !important; }
+</style>`
+
+/// The iframe document for an HTML mail body; `readable` adds MAIL_READABLE_CSS.
+function mailDocument(html: string, readable: boolean): string {
+  return `${MAIL_CSP}${html}${readable ? MAIL_READABLE_CSS : ''}`
+}
+
+const isMyMail = (model: MailTabModel, item: MailMessage) => item.sender.email.toLowerCase() === model.senderAddress.toLowerCase()
+const senderLabel = (model: MailTabModel, item: MailMessage) => (isMyMail(model, item) ? '나' : item.sender.name || item.sender.email)
+
+/// Round initial (or "나" for the user's own mail).
+function Avatar({ name, isMine, size = 27 }: { name: string; isMine: boolean; size?: number }) {
+  const initial = isMine ? '나' : (name.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0) || '?').toUpperCase()
+  return (
+    <span aria-hidden style={{ ...F.body(size > 24 ? 11 : 10, 'bold'), color: isMine ? T.cardWhite : T.purple, background: isMine ? T.purple : T.lavender, borderRadius: '50%', width: size, height: size, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+      {initial}
     </span>
-    <span style={{ ...F.body(9), color: T.graySecondary, flexShrink: 0 }}>{MailTabModel.listTime(message.receivedAt)}</span>
-  </button>
+  )
+}
+
+/// "원본 보기" / "정리된 보기" for an HTML body.
+function OriginalToggle({ showOriginal, onToggle }: { showOriginal: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        onToggle()
+      }}
+      title={showOriginal ? '글자 크기와 정렬을 맞춘 보기로 돌아가요' : '보낸 사람이 꾸민 그대로 보여요'}
+      style={{ ...F.body(10, 'medium'), color: T.purple, whiteSpace: 'nowrap', padding: '2px 4px' }}
+    >
+      {showOriginal ? '정리된 보기' : '원본 보기'}
+    </button>
+  )
+}
+
+/// A message without a conversation: sender line, then the body filling the pane.
+function SingleMessage({ model, message }: { model: MailTabModel; message: MailMessage }) {
+  /** HTML mail is shown with uniform text by default; this shows the sender's own styling. */
+  const [showOriginal, setShowOriginal] = useState(false)
+  const mine = isMyMail(model, message)
+  return (
+    <VStack spacing={10} style={{ flex: 1, minHeight: 0 }}>
+      <HStack>
+        <HStack spacing={10} style={{ minWidth: 0 }}>
+          <Avatar name={senderLabel(model, message)} isMine={mine} />
+          <span style={{ ...F.body(12, 'bold'), color: T.ink, whiteSpace: 'nowrap' }}>{senderLabel(model, message)}</span>
+          {!mine && <span className="truncate selectable" style={{ ...F.body(10), color: T.grayText }}>&lt;{message.sender.email}&gt;</span>}
+        </HStack>
+        <Spacer />
+        {message.bodyHtml && <OriginalToggle showOriginal={showOriginal} onToggle={() => setShowOriginal(!showOriginal)} />}
+        <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap', marginLeft: 6 }}>{MailTabModel.longDate(message.receivedAt)}</span>
+      </HStack>
+      <div className="scroll selectable" style={{ flex: 1, minWidth: 0, minHeight: 0, ...F.body(13), color: T.ink, lineHeight: 1.65, overflowWrap: 'anywhere' }}>
+        {message.bodyHtml ? <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={mailDocument(message.bodyHtml, !showOriginal)} style={{ width: '100%', height: '100%', minHeight: 240, border: 0, background: T.cardWhite }} /> : <MailBody text={message.body} />}
+      </div>
+    </VStack>
+  )
+}
+
+/// A conversation as one scrolling column, oldest first (like Gmail): the open message and the
+/// newest one are expanded at their natural height, the rest are one-line rows that expand in
+/// place. Runs of three or more collapsed messages fold into "N개 더 보기".
+function ConversationView({ model, thread, focusID }: { model: MailTabModel; thread: MailMessage[]; focusID: string }) {
+  const [expanded, setExpanded] = useState(() => new Set([focusID, thread[thread.length - 1].id]))
+  const [unfolded, setUnfolded] = useState(false)
+  const focusRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    focusRef.current?.scrollIntoView({ block: 'start' })
+  }, [])
+  const toggle = (id: string) => {
+    const next = new Set(expanded)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setExpanded(next)
+  }
+
+  // Fold each run of 3+ collapsed messages down to its first and last, with a count between.
+  const rows: ReactNode[] = []
+  let index = 0
+  while (index < thread.length) {
+    let end = index
+    while (end < thread.length && !expanded.has(thread[end].id)) end++
+    const run = thread.slice(index, end)
+    if (!unfolded && run.length >= 3) {
+      rows.push(<ThreadRow key={run[0].id} model={model} message={run[0]} onClick={() => toggle(run[0].id)} />)
+      rows.push(
+        <button key={`fold-${run[0].id}`} type="button" onClick={() => setUnfolded(true)} className="hover-dim" style={{ ...F.body(11, 'medium'), color: T.grayText, padding: '6px 10px', textAlign: 'left', borderBottom: `1px solid ${T.borderLight}`, flexShrink: 0 }}>
+          ··· 메일 {run.length - 2}개 더 보기
+        </button>
+      )
+      rows.push(<ThreadRow key={run[run.length - 1].id} model={model} message={run[run.length - 1]} onClick={() => toggle(run[run.length - 1].id)} />)
+    } else {
+      run.forEach((item) => rows.push(<ThreadRow key={item.id} model={model} message={item} onClick={() => toggle(item.id)} />))
+    }
+    if (end < thread.length) {
+      const item = thread[end]
+      rows.push(
+        <div key={item.id} ref={item.id === focusID ? focusRef : undefined}>
+          <ConversationMessage model={model} message={item} onCollapse={() => toggle(item.id)} />
+        </div>
+      )
+    }
+    index = end + 1
+  }
+  return (
+    <VStack spacing={0} className="scroll" style={{ flex: 1, minHeight: 0 }}>
+      {rows}
+    </VStack>
+  )
+}
+
+/// One collapsed message: who, a one-line snippet, and when. Expands in place.
+function ThreadRow({ model, message, onClick }: { model: MailTabModel; message: MailMessage; onClick: () => void }) {
+  const name = senderLabel(model, message)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="hover-dim"
+      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 6px', borderBottom: `1px solid ${T.borderLight}`, textAlign: 'left', flexShrink: 0 }}
+    >
+      <Avatar name={name} isMine={isMyMail(model, message)} size={22} />
+      <span style={{ ...F.body(11, 'bold'), color: T.ink, whiteSpace: 'nowrap', width: 110, overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}>{name}</span>
+      <span className="truncate" style={{ ...F.body(11), color: T.grayText, flex: 1, minWidth: 0 }}>{splitQuoted(mailSnippet(message)).main}</span>
+      <span style={{ ...F.body(10), color: T.graySecondary, flexShrink: 0 }}>{MailTabModel.listTime(message.receivedAt)}</span>
+    </button>
+  )
+}
+
+/// One expanded message of a conversation: header (click to collapse) and the body as text,
+/// with the quoted earlier mail tucked behind "이전 내용 보기".
+function ConversationMessage({ model, message, onCollapse }: { model: MailTabModel; message: MailMessage; onCollapse: () => void }) {
+  const [showQuoted, setShowQuoted] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const mine = isMyMail(model, message)
+  const { main, quoted } = splitQuoted(message.body)
+  return (
+    <VStack spacing={10} style={{ padding: '12px 6px 16px', borderBottom: `1px solid ${T.borderLight}`, flexShrink: 0 }}>
+      <HStack onClick={onCollapse} style={{ cursor: 'pointer' }}>
+        <HStack spacing={10} style={{ minWidth: 0 }}>
+          <Avatar name={senderLabel(model, message)} isMine={mine} />
+          <span style={{ ...F.body(12, 'bold'), color: T.ink, whiteSpace: 'nowrap' }}>{senderLabel(model, message)}</span>
+          {!mine && <span className="truncate selectable" style={{ ...F.body(10), color: T.grayText }}>&lt;{message.sender.email}&gt;</span>}
+        </HStack>
+        <Spacer />
+        {message.bodyHtml && <OriginalToggle showOriginal={showOriginal} onToggle={() => setShowOriginal(!showOriginal)} />}
+        <span style={{ ...F.body(10), color: T.grayText, whiteSpace: 'nowrap', marginLeft: 6 }}>{MailTabModel.longDate(message.receivedAt)}</span>
+      </HStack>
+      {showOriginal && message.bodyHtml ? (
+        <iframe title={`${message.subject} 원본 메일`} sandbox="allow-popups" referrerPolicy="no-referrer" srcDoc={mailDocument(message.bodyHtml, false)} style={{ width: '100%', height: 420, border: 0, background: T.cardWhite }} />
+      ) : (
+        <div className="selectable" style={{ ...F.body(13), color: T.ink, lineHeight: 1.65, overflowWrap: 'anywhere', paddingLeft: 37 }}>
+          <MailBody text={main || message.body} />
+          {quoted && (
+            <VStack spacing={6} style={{ marginTop: 8 }}>
+              <button type="button" onClick={() => setShowQuoted(!showQuoted)} style={{ ...F.body(10, 'medium'), color: T.grayText, background: T.itemBackground, borderRadius: 6, padding: '1px 8px', alignSelf: 'flex-start' }}>
+                {showQuoted ? '이전 내용 숨기기' : '··· 이전 내용 보기'}
+              </button>
+              {showQuoted && (
+                <div style={{ ...F.body(12), color: T.grayText, borderLeft: `2px solid ${T.border}`, paddingLeft: 10 }}>
+                  <MailBody text={quoted} />
+                </div>
+              )}
+            </VStack>
+          )}
+        </div>
+      )}
+    </VStack>
+  )
+}
+
+/// Splits a reply's own text from the earlier mail it quotes ("2026년 11월 23일 (월) 오전 11:26,
+/// …님이 작성:", "On … wrote:", "-----Original Message-----", or ">" lines).
+function splitQuoted(text: string): { main: string; quoted?: string } {
+  const markers = [
+    /\d{4}년\s*\d{1,2}월\s*\d{1,2}일\s*\([^)]{1,3}\)\s*(?:오전|오후)\s*\d{1,2}:\d{2}[^]{0,200}?(?:님이|작성)/,
+    /(?:^|\n)\s*On [^\n]{5,200}(?:\n[^\n]{0,200})?\swrote:/,
+    /-{2,}\s*(?:Original Message|원본 메일|Forwarded message|전달된 메일)/i,
+    /(?:^|\n)>/
+  ]
+  let cut = -1
+  for (const marker of markers) {
+    const found = marker.exec(text)
+    if (found && (cut < 0 || found.index < cut)) cut = found.index
+  }
+  if (cut <= 0) return { main: text }
+  const main = text.slice(0, cut).trimEnd()
+  return main ? { main, quoted: text.slice(cut).trim() } : { main: text }
 }
 
 function MailBody({ text }: { text: string }) {

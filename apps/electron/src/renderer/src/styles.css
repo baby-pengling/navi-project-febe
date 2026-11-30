@@ -84,6 +84,16 @@ button {
 }
 
 button:not(:disabled):hover { transform: translateY(-1px); }
+/* Segment tabs stay in place (a lift gets clipped in scrolling tab rows); they tint instead. */
+.navi-tab:not(:disabled):hover { transform: none; }
+.category-row:not(:disabled):hover {
+  transform: none;
+  background-color: var(--navi-selected, #f6f5ff);
+}
+.navi-tab:not([aria-pressed='true']):hover {
+  background-color: var(--navi-selected, #f6f5ff) !important;
+  color: var(--navi-primary, #7165ff) !important;
+}
 button:not(:disabled):active { transform: scale(.97); }
 button:focus-visible { outline: 2px solid var(--navi-primary, #7165ff); outline-offset: 2px; }
 .navi-interactive-row { transition: transform 180ms cubic-bezier(.22,.8,.28,1.1), background-color 180ms ease; }

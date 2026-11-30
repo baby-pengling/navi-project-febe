@@ -404,7 +404,8 @@ export function NaviPillButton({ title, icon, style = 'accent', size = 'regular'
       onClick={onClick}
       className="hover-dim"
       style={{
-        ...F.body(12, 'bold'),
+        // Toolbar (compact) buttons match the tabs: medium weight, bold only for the main action.
+        ...F.body(12, size === 'compact' && style !== 'primary' ? 'medium' : 'bold'),
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -590,13 +591,28 @@ export function NaviCategoryTag({ category, fontSize }: { category: NaviCategory
 }
 
 /// Figma "Color picker" dropdown: the selected category's tag and a chevron.
-export function NaviCategoryPicker({ categories, selection, onChange, allowsNone = true }: {
+export function NaviCategoryPicker({ categories, selection, onChange, allowsNone = true, onCreate }: {
   categories: NaviCategory[]
   selection?: NaviCategory
   onChange: (category: NaviCategory | undefined) => void
   allowsNone?: boolean
+  /** Shows a "새 카테고리" field at the bottom; the created category gets selected. */
+  onCreate?: (name: string) => Promise<NaviCategory | undefined>
 }) {
   const [open, setOpen] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [isCreating, setCreating] = useState(false)
+  const create = async () => {
+    const name = newName.trim()
+    if (!name || !onCreate || isCreating) return
+    setCreating(true)
+    const category = await onCreate(name)
+    setCreating(false)
+    if (!category) return
+    setNewName('')
+    onChange(category)
+    setOpen(false)
+  }
   const ref = useDismiss(open, () => setOpen(false))
   return (
     <div ref={ref} style={{ position: 'relative' }}>
@@ -618,6 +634,21 @@ export function NaviCategoryPicker({ categories, selection, onChange, allowsNone
       {open && <div className="menu fade-in" style={{ top: 'calc(100% + 4px)', right: 0, zIndex: 80, minWidth: 160 }}>
         {allowsNone && <button type="button" className="category-none-option" onClick={() => { onChange(undefined); setOpen(false) }} style={{ ...F.body(12), color: T.ink, background: T.itemBackground, borderRadius: 6 }}>카테고리 없음</button>}
         {categories.map((category) => <button key={category.id} type="button" onClick={() => { onChange(category); setOpen(false) }}><NaviCategoryTag category={category} fontSize={11} /></button>)}
+        {onCreate && (
+          <input
+            value={newName}
+            placeholder={isCreating ? '추가하는 중…' : '+ 새 카테고리 (Enter)'}
+            aria-label="새 카테고리 이름"
+            maxLength={30}
+            disabled={isCreating}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) void create()
+              if (e.key === 'Escape') setOpen(false)
+            }}
+            style={{ ...F.body(12), color: T.ink, padding: '6px 8px', marginTop: 4, border: `1px dashed ${T.border}`, borderRadius: 6, background: T.cardWhite }}
+          />
+        )}
       </div>}
     </div>
   )
@@ -724,6 +755,7 @@ export function NaviSegmentTabs<Item>({ items, selection, onSelect, title, isEqu
         key={title(item)}
         type="button"
         aria-pressed={isSelected}
+        className="navi-tab"
         title={generated ? 'AI가 메일함을 보고 만든 주제' : undefined}
         onClick={() => onSelect(item)}
         style={{
@@ -738,7 +770,8 @@ export function NaviSegmentTabs<Item>({ items, selection, onSelect, title, isEqu
           borderRadius: 7,
           border: `1px solid ${isSelected ? T.purple : generated ? T.border : 'transparent'}`,
           whiteSpace: 'nowrap',
-          flexShrink: 0
+          flexShrink: 0,
+          transition: 'background-color 0.12s ease, color 0.12s ease'
         }}
       >
         {title(item)}

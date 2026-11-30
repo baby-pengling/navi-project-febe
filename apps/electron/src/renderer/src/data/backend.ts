@@ -112,7 +112,7 @@ export class TodoStore {
 
   /// A child row (`source = 'subdivision'`, `parent_id`); the parent's status follows its
   /// children through the DB trigger.
-  async createSubtask(subtask: TodoSubtask, parentID: string, day: Date): Promise<void> {
+  async createSubtask(subtask: TodoSubtask, parentID: string, day: Date, orderIndex?: number): Promise<void> {
     await unwrap(
       this.client.from('todos').insert({
         id: subtask.id,
@@ -120,7 +120,8 @@ export class TodoStore {
         parent_id: parentID,
         title: subtask.title,
         date: dayString(day),
-        source: 'subdivision'
+        source: 'subdivision',
+        ...(orderIndex === undefined ? {} : { order_index: orderIndex })
       })
     )
   }
@@ -147,6 +148,16 @@ export class TodoStore {
   /// TABLE insert with the app-generated id; name/color rules are DB CHECKs.
   async createTodoCategory(category: NaviCategory): Promise<void> {
     await unwrap(this.client.from('todo_categories').insert({ ...category, user_id: this.userID }))
+  }
+
+  /// Rename / recolor (DB CHECKs: name 1…30 chars, unique per user; color #RRGGBB).
+  async updateTodoCategory(id: string, change: { name: string; color: string }): Promise<void> {
+    await unwrap(this.client.from('todo_categories').update({ ...change, updated_at: new Date().toISOString() }).eq('id', id))
+  }
+
+  /// Todos in it become uncategorized (FK `on delete set null`).
+  async deleteTodoCategory(id: string): Promise<void> {
+    await unwrap(this.client.from('todo_categories').delete().eq('id', id))
   }
 
   /// `calendar_categories` with `is_visible` (hidden categories are filtered out of the calendar).

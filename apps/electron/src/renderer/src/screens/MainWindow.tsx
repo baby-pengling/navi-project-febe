@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { F, T } from '@/lib/theme'
 import { useModel } from '@/lib/observable'
 import type { SessionStore } from '@/data/session'
-import type { MailDraft } from '@/data/types'
+import type { MailDraft, NaviCategory } from '@/data/types'
 import { SettingsModel } from '@/models/settings'
 import { DashboardModel } from '@/models/dashboard'
 import { TodoTabModel } from '@/models/todo'
@@ -40,6 +40,7 @@ export type MainDialog =
   | { kind: 'passwordChange' }
   | { kind: 'googleDisconnect' }
   | { kind: 'newTodoCategory' }
+  | { kind: 'editTodoCategory'; category: NaviCategory }
   | { kind: 'newCalendarCategory' }
   | { kind: 'calendarPrepLoading' }
   | { kind: 'calendarPrepNoData' }
@@ -142,7 +143,19 @@ export function MainWindow({ store, onSignOut, onResetOnboarding }: {
       case 'googleDisconnect':
         return <GoogleDisconnectDialog model={models.settings} onDismiss={close} />
       case 'newTodoCategory':
-        return <CategoryDialog onCancel={close} onAdd={(name, color) => models.todo.addCategory(name, color)} />
+        return <CategoryDialog onCancel={close} onAdd={async (name, color) => { await models.todo.addCategory(name, color) }} />
+      case 'editTodoCategory': {
+        const category = activeDialog.category
+        return (
+          <CategoryDialog
+            initial={category}
+            usageCount={models.todo.count(category)}
+            onCancel={close}
+            onAdd={(name, color) => models.todo.updateCategory(category.id, name, color)}
+            onDelete={() => models.todo.deleteCategory(category.id)}
+          />
+        )
+      }
       case 'newCalendarCategory':
         return <CategoryDialog onCancel={close} onAdd={(name, color) => models.calendar.addCategory(name, color)} />
       case 'calendarPrepLoading':
@@ -224,7 +237,13 @@ export function MainWindow({ store, onSignOut, onResetOnboarding }: {
           />
         )
       case 'todo':
-        return <TodoTabView model={models.todo} onAddCategory={() => setActiveDialog({ kind: 'newTodoCategory' })} />
+        return (
+          <TodoTabView
+            model={models.todo}
+            onAddCategory={() => setActiveDialog({ kind: 'newTodoCategory' })}
+            onEditCategory={(category) => setActiveDialog({ kind: 'editTodoCategory', category })}
+          />
+        )
       case 'chat':
         return <ChatTabView model={models.chat} />
     }

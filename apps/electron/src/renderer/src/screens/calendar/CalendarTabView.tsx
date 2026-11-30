@@ -62,7 +62,7 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
       type="button"
       aria-label={label}
       onClick={onClick}
-      style={{ color: T.ink, padding: '0 5px', height: 32, background: T.cardWhite, borderRadius: 5, display: 'flex', alignItems: 'center' }}
+      style={{ color: T.ink, padding: '0 7px', height: 28, background: T.cardWhite, borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0 }}
     >
       <NaviIcon name="IconChevron" style={{ transform: `rotate(${rotation}deg)` }} />
     </button>
@@ -138,8 +138,8 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
       <NaviTabHeader title="일정" searchPrompt="일정 검색" searchText={model.searchText} onSearchChange={(t) => model.set('searchText', t)} />
 
       {/* Toolbar: "2026년 9월", 주/월, ‹ 오늘 ›, 이번 주 미리 준비, 새 일정 */}
-      <HStack spacing={15}>
-        <span style={{ ...F.title(22), color: T.dark }}>{model.monthTitle}</span>
+      <HStack spacing={10}>
+        <span style={{ ...F.title(22), color: T.dark, marginRight: 5 }}>{model.monthTitle}</span>
         {model.isLoadingEvents && <span style={{ ...F.body(12), color: T.grayText }}>일정을 불러오는 중…</span>}
         <Spacer />
         <WidgetLayoutButton control={widgets} />
@@ -149,14 +149,14 @@ export function CalendarTabView({ model, onAddCategory, onStartPrep }: {
           <button
             type="button"
             onClick={() => model.goToToday()}
-            style={{ ...F.heading(12), color: T.grayText, padding: '0 15px', height: 32, background: T.cardWhite, borderRadius: 5 }}
+            style={{ ...F.body(12, 'medium'), lineHeight: '16px', color: T.grayText, padding: '0 12px', height: 28, background: T.cardWhite, borderRadius: 7, whiteSpace: 'nowrap', flexShrink: 0 }}
           >
             오늘
           </button>
           {navButton(-90, '다음', () => model.step(1))}
         </HStack>
-        <NaviPillButton title="이번 주 미리 준비" size="large" onClick={onStartPrep} />
-        <NaviPillButton title="새 일정" icon="IconPlus" style="primary" size="large" onClick={() => model.set('panel', { kind: 'newEvent' })} />
+        <NaviPillButton title="이번 주 미리 준비" size="compact" onClick={onStartPrep} />
+        <NaviPillButton title="새 일정" icon="IconPlus" style="primary" size="compact" onClick={() => model.set('panel', { kind: 'newEvent' })} />
       </HStack>
 
       {model.mode === 'week' ? (
