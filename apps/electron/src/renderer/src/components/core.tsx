@@ -9,9 +9,9 @@ import type { NaviCategory } from '@/data/types'
 const iconURLs = import.meta.glob<string>('../assets/icons/*.svg', { eager: true, import: 'default', query: '?url' })
 const CUSTOM_LETTER_PATHS: Partial<Record<AgentShape, string>> = {
   I: 'M27 15 C20 15 17 20 17 27 C17 34 21 38 28 38 L30 38 L30 67 L28 67 C20 67 16 73 16 80 C16 88 23 92 31 92 L87 92 C95 92 102 88 102 80 C102 73 98 67 90 67 L88 67 L88 38 L90 38 C97 38 101 34 101 27 C101 20 97 15 90 15 Z',
-  J: 'M34 15 C25 15 20 20 20 28 C20 36 25 40 33 40 C24 44 19 52 19 62 C19 77 32 90 48 90 C75 90 96 76 96 53 L96 40 C103 39 107 34 107 27 C107 20 102 15 94 15 Z',
-  L: 'M30 15 C22 15 18 21 18 29 L18 76 C18 86 25 92 36 92 L94 92 C102 92 107 86 107 79 C107 71 102 66 94 66 L91 66 L91 36 C91 23 84 15 71 15 Z',
-  Z: 'M29 14 C20 14 15 20 15 28 C15 37 21 42 30 42 L36 42 C24 49 20 55 20 62 C20 69 24 73 32 75 L26 75 C17 75 13 81 13 87 C13 94 20 97 29 97 L94 97 C103 97 109 91 109 83 C109 75 104 71 96 71 L88 71 C96 62 99 55 97 48 C96 43 92 40 87 38 L94 38 C103 38 108 33 108 26 C108 19 102 14 94 14 Z'
+  J: 'M35 12 H83 C96 12 104 22 104 34 C104 44 98 49 91 54 V68 C91 86 78 95 57 95 H37 C23 95 16 87 16 76 C16 65 23 57 35 54 V48 C23 48 16 40 16 30 C16 20 24 12 35 12 Z',
+  L: 'M41 8 C58 8 70 20 70 37 V42 C87 43 97 55 97 71 C97 84 87 92 73 92 H35 C21 92 13 82 13 68 V37 C13 20 25 8 41 8 Z',
+  Z: 'M34 14 H83 C96 14 104 24 104 36 C104 46 98 53 88 61 L83 65 C95 66 103 74 103 83 C103 92 95 96 83 96 H34 C21 96 16 88 16 78 C16 67 21 60 32 51 L38 46 H34 C22 46 16 39 16 30 C16 21 23 14 34 14 Z'
 }
 
 export function asset(name: string): string {
@@ -163,10 +163,12 @@ export function NaviMascot({ width, shape, texture, main, dot }: { width: number
     </g>
     {(material === 'metal' || material === 'balloon') && <rect x="0" y="0" width="110" height="100" fill={`url(#${uid}-${material})`} mask={`url(#${uid}-body)`} pointerEvents="none" />}
     {material === 'balloon' && <ellipse cx="39" cy="31" rx="12" ry="4" fill="white" opacity=".4" transform="rotate(-20 39 31)" mask={`url(#${uid}-body)`} pointerEvents="none" />}
+    <g transform={letter === 'L' ? 'translate(-17 0)' : undefined}>
     <circle cx="45" cy="49" r="12" fill="white"/><circle cx="75" cy="49" r="12" fill="white"/>
     <g ref={eyesRef}>
       <circle cx="41" cy="47" r="6" fill="#19191C"/><circle cx="71" cy="47" r="6" fill="#19191C"/>
       <path d="M43 43l.8 1.8L45.6 45.6l-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8L43 43Z M73 43l.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8L73 43Z" fill="white" />
+    </g>
     </g>
     <circle cx="111" cy="83" r="8" fill="var(--mascot-dot)"/>
   </svg>
