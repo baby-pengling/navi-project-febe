@@ -37,12 +37,15 @@ export function applyAppearance(appearance: AgentAppearance): void {
     return `rgb(${mix(16)}, ${mix(8)}, ${mix(0)})`
   }
   const root = document.documentElement
-  root.style.setProperty('--navi-primary', pair.primary)
+  root.style.setProperty('--navi-primary', pair.main)
+  const rgb = parseInt(pair.main.slice(1), 16)
+  const luminance = (0.2126 * ((rgb >> 16) & 255) + 0.7152 * ((rgb >> 8) & 255) + 0.0722 * (rgb & 255)) / 255
+  root.style.setProperty('--navi-on-primary', luminance > 0.65 ? '#19191C' : '#FFFFFF')
   root.style.setProperty('--navi-mascot-main', pair.main)
-  root.style.setProperty('--navi-soft', soft(pair.primary, 0.14))
+  root.style.setProperty('--navi-soft', soft(pair.main, 0.14))
   root.style.setProperty('--navi-dot', pair.dot)
   root.style.setProperty('--navi-dot-soft', soft(pair.dot, 0.38))
-  root.style.setProperty('--navi-selected', soft(pair.primary, 0.07))
+  root.style.setProperty('--navi-selected', soft(pair.main, 0.07))
   root.dataset.naviShape = appearance.shape
   root.dataset.naviTexture = appearance.texture
   root.dispatchEvent(new Event('navi-appearance-change'))

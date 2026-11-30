@@ -371,7 +371,7 @@ export function NaviDateField({ title, date, onChange, size = 'compact' }: {
             <select aria-label="분" value={date.getMinutes()} onChange={(e) => setTime(date.getHours(), Number(e.target.value))} style={timeSelectStyle}>{Array.from({ length: 60 }, (_, i) => <option key={i} value={i}>{String(i).padStart(2, '0')}</option>)}</select>
             <select aria-label="오전 오후" value={isPM ? 'PM' : 'AM'} onChange={(e) => setTime((date.getHours() % 12) + (e.target.value === 'PM' ? 12 : 0), date.getMinutes())} style={timeSelectStyle}><option>AM</option><option>PM</option></select>
           </HStack>
-          <button type="button" onClick={() => setOpen(false)} style={{ ...F.body(12, 'semibold'), color: T.cardWhite, background: T.purple, borderRadius: 7, padding: 7, textAlign: 'center' }}>적용</button>
+          <button type="button" onClick={() => setOpen(false)} style={{ ...F.body(12, 'semibold'), color: T.onPrimary, background: T.purple, borderRadius: 7, padding: 7, textAlign: 'center' }}>적용</button>
         </div>
       )}
     </div>
@@ -530,7 +530,7 @@ export function NaviCompressButton() {
       onClick={() => window.navi.widget.compress()}
       className="hover-dim"
       style={{
-        color: T.cardWhite,
+        color: T.onPrimary,
         background: T.purple,
         borderRadius: 5,
         padding: 6,
@@ -916,7 +916,7 @@ export function NaviPromptInput({ prompt, action = 'send', compact = false, onSu
         className="hover-dim"
         style={
           action === 'send'
-            ? { color: T.cardWhite, background: T.purple, padding: compact ? '6px 10px' : '10px 15px', borderRadius: compact ? 7 : 10, display: 'flex' }
+            ? { color: T.onPrimary, background: T.purple, padding: compact ? '6px 10px' : '10px 15px', borderRadius: compact ? 7 : 10, display: 'flex' }
             : { ...F.body(12, 'bold'), color: T.purple, background: T.lavender, padding: '10px 25px', borderRadius: 10 }
         }
       >
